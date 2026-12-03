@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 350" width="720" role="img" aria-label="abort 与 interrupt 的生效时点对比">
+  <style>
+    .thm { fill: #171717; font: 500 14px/20px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .ts { fill: #52525B; font: 400 12px/18px "SF Pro Text", "PingFang SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .tsm { fill: #52525B; font: 400 12px/18px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .arr { stroke: #52525B; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+    .dash { stroke: #52525B; stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 4 4; fill: none; }
+    g.c-neutral > rect { fill: #F7F7F8; stroke: #DBDBDF; }
+    g.c-brand > rect { fill: #F2F7FF; stroke: #4B3FE3; }
+    .c-brand > .tsm { fill: #4B3FE3; }
+    g.c-danger > rect { fill: #FBECEB; stroke: #E8463A; }
+    .c-danger > .tsm { fill: #E8463A; }
+    g.c-warning > rect { fill: #FDF3E0; stroke: #EFAA17; }
+    .c-warning > .tsm { fill: #EFAA17; }
+  </style>
+  <rect x="0" y="0" width="720" height="350" fill="#FFFFFF"/>
+  <defs>
+    <marker id="ah2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" fill="#52525B"/>
+    </marker>
+  </defs>
+
+  <text class="thm" x="40" y="62">run.abort() —— 立即取消</text>
+  <path class="arr" d="M150,112 L658,112" marker-end="url(#ah2)"/>
+  <g class="c-neutral">
+    <rect x="150" y="100" width="210" height="24" rx="8"/>
+    <text class="ts" x="255" y="116" text-anchor="middle">SSE 流式 / 工具执行中</text>
+  </g>
+  <circle cx="392" cy="112" r="7" fill="#4B3FE3"/>
+  <g class="c-brand">
+    <rect x="344" y="64" width="96" height="26" rx="13"/>
+    <text class="tsm" x="392" y="81" text-anchor="middle">abort() 调用</text>
+  </g>
+  <path class="dash" d="M399,112 L540,112"/>
+  <text class="ts" x="470" y="142" text-anchor="middle">半截内容丢弃 · 不入消息栈</text>
+  <g class="c-danger">
+    <rect x="560" y="94" width="104" height="36" rx="18"/>
+    <text class="tsm" x="612" y="117" text-anchor="middle">cancelled</text>
+  </g>
+  <text class="ts" x="612" y="150" text-anchor="middle">run_cancelled 事件</text>
+
+  <text class="thm" x="40" y="212">run.interrupt() —— 优雅暂停</text>
+  <path class="arr" d="M150,262 L658,262" marker-end="url(#ah2)"/>
+  <g class="c-neutral">
+    <rect x="150" y="250" width="230" height="24" rx="8"/>
+    <text class="ts" x="265" y="266" text-anchor="middle">当前步：LLM 响应 + 工具批次</text>
+  </g>
+  <circle cx="310" cy="262" r="7" fill="#4B3FE3"/>
+  <g class="c-brand">
+    <rect x="252" y="214" width="116" height="26" rx="13"/>
+    <text class="tsm" x="310" y="231" text-anchor="middle">interrupt() 打标</text>
+  </g>
+  <line x1="380" y1="254" x2="380" y2="270" stroke="#4B3FE3" stroke-width="2" stroke-linecap="round"/>
+  <g class="c-brand">
+    <rect x="332" y="286" width="96" height="26" rx="13"/>
+    <text class="tsm" x="380" y="303" text-anchor="middle">步骤边界</text>
+  </g>
+  <path class="arr" d="M382,262 L418,262" marker-end="url(#ah2)"/>
+  <g class="c-neutral">
+    <rect x="420" y="250" width="90" height="24" rx="8"/>
+    <text class="ts" x="465" y="266" text-anchor="middle">落盘 persist</text>
+  </g>
+  <path class="dash" d="M510,262 L552,262"/>
+  <g class="c-warning">
+    <rect x="556" y="244" width="104" height="36" rx="18"/>
+    <text class="tsm" x="608" y="267" text-anchor="middle">paused</text>
+  </g>
+  <text class="ts" x="608" y="300" text-anchor="middle">run_paused 事件</text>
+  <text class="ts" x="40" y="330">当前步完整跑完 · 消息栈状态一致</text>
+</svg>

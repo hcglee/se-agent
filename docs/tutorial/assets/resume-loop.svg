@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 235" width="720" role="img" aria-label="resume 向挂起点投喂数据的闭环">
+  <style>
+    .th { fill: #171717; font: 500 14px/20px "SF Pro Text", "PingFang SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .thm { fill: #171717; font: 500 14px/20px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .ts { fill: #52525B; font: 400 12px/18px "SF Pro Text", "PingFang SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .tsm { fill: #52525B; font: 400 12px/18px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .arr { stroke: #52525B; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+    .feed { stroke: #4B3FE3; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 5 4; fill: none; }
+    g.c-neutral > rect { fill: #F7F7F8; stroke: #DBDBDF; }
+    g.c-brand > rect { fill: #F2F7FF; stroke: #4B3FE3; }
+    .c-brand > .th, .c-brand > .thm { fill: #1A1759; }
+    .c-brand > .ts, .c-brand > .tsm { fill: #4B3FE3; }
+  </style>
+  <rect x="0" y="0" width="720" height="235" fill="#FFFFFF"/>
+  <defs>
+    <marker id="ah4" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" fill="#52525B"/>
+    </marker>
+    <marker id="ahb" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" fill="#4B3FE3"/>
+    </marker>
+  </defs>
+
+  <g class="c-brand">
+    <rect x="40" y="56" width="150" height="56" rx="28"/>
+    <text class="thm" x="115" y="80" text-anchor="middle">ctx.suspend()</text>
+    <text class="ts" x="115" y="100" text-anchor="middle">工具内挂起</text>
+  </g>
+  <g class="c-neutral">
+    <rect x="230" y="56" width="160" height="56" rx="8"/>
+    <text class="th" x="310" y="80" text-anchor="middle">引擎 waiter 表</text>
+    <text class="ts" x="310" y="100" text-anchor="middle">run 不结束</text>
+  </g>
+  <g class="c-neutral">
+    <rect x="430" y="56" width="190" height="56" rx="8"/>
+    <text class="th" x="525" y="80" text-anchor="middle">挂起事件广播</text>
+    <text class="tsm" x="525" y="100" text-anchor="middle">external_input_required</text>
+  </g>
+  <g class="c-brand">
+    <rect x="150" y="150" width="420" height="60" rx="8"/>
+    <text class="thm" x="164" y="176">run.resume(ev.id, data)</text>
+    <text class="ts" x="164" y="196">在 for await 里收到挂起事件后调用 · id 即挂起点</text>
+  </g>
+
+  <path class="arr" d="M190,84 L226,84" marker-end="url(#ah4)"/>
+  <path class="arr" d="M390,84 L426,84" marker-end="url(#ah4)"/>
+  <path class="arr" d="M525,112 C525,132 515,142 502,148" marker-end="url(#ah4)"/>
+  <path class="feed" d="M150,180 L125,180 Q115,180 115,170 L115,100 Q115,90 105,90 L46,90" marker-end="url(#ahb)"/>
+
+  <text class="ts" x="360" y="222" text-anchor="middle">挂起点的 await 随即 resolve → 工具继续 → 循环不结束</text>
+</svg>

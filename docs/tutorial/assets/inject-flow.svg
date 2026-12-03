@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 185" width="720" role="img" aria-label="inject 插话从队列到下一次请求的流程">
+  <style>
+    .th { fill: #171717; font: 500 14px/20px "SF Pro Text", "PingFang SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .thm { fill: #171717; font: 500 14px/20px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .ts { fill: #52525B; font: 400 12px/18px "SF Pro Text", "PingFang SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .tsm { fill: #52525B; font: 400 12px/18px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .arr { stroke: #52525B; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+    g.c-neutral > rect { fill: #F7F7F8; stroke: #DBDBDF; }
+    g.c-brand > rect { fill: #F2F7FF; stroke: #4B3FE3; }
+    .c-brand > .th { fill: #1A1759; }
+    .c-brand > .ts { fill: #4B3FE3; }
+  </style>
+  <rect x="0" y="0" width="720" height="185" fill="#FFFFFF"/>
+  <defs>
+    <marker id="ah3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" fill="#52525B"/>
+    </marker>
+  </defs>
+
+  <g class="c-neutral">
+    <rect x="40" y="58" width="120" height="60" rx="30"/>
+    <text class="tsm" x="100" y="92" text-anchor="middle">run.inject(…)</text>
+  </g>
+  <g class="c-neutral">
+    <rect x="200" y="58" width="150" height="60" rx="8"/>
+    <text class="thm" x="275" y="84" text-anchor="middle">pendingInjects</text>
+    <text class="ts" x="275" y="104" text-anchor="middle">插话缓存队列</text>
+  </g>
+  <g class="c-neutral">
+    <rect x="390" y="58" width="130" height="60" rx="8"/>
+    <text class="th" x="455" y="84" text-anchor="middle">循环顶部 drain</text>
+    <text class="ts" x="455" y="104" text-anchor="middle">user 消息入栈</text>
+  </g>
+  <g class="c-brand">
+    <rect x="560" y="58" width="120" height="60" rx="8"/>
+    <text class="th" x="620" y="84" text-anchor="middle">下一次请求</text>
+    <text class="ts" x="620" y="104" text-anchor="middle">模型立即可见</text>
+  </g>
+
+  <path class="arr" d="M160,88 L196,88" marker-end="url(#ah3)"/>
+  <path class="arr" d="M350,88 L386,88" marker-end="url(#ah3)"/>
+  <path class="arr" d="M520,88 L556,88" marker-end="url(#ah3)"/>
+
+  <text class="ts" x="360" y="152" text-anchor="middle">循环不中断 · 终态不变 —— 与 interrupt（暂停模式）互补</text>
+</svg>
