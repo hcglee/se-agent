@@ -468,7 +468,7 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
         <table class="mini-tbl">
           <thead><tr><th>角色</th><th>职责</th></tr></thead>
           <tbody>
-            <tr><td class="first"><code>createTool</code></td><td>定义工具（zod schema + execute，Action 的执行单元）</td></tr>
+            <tr><td class="first"><code>createTool</code></td><td>定义工具（zod schema + execute，Action 的执行单元；装饰器风格 <code>@tool</code> + <code>collectTools</code> 同一底层）</td></tr>
             <tr><td class="first"><code>ToolContext</code></td><td>工具执行时拿到的上下文（run / callId / signal / suspend）</td></tr>
             <tr><td class="first"><code>ReActStrategy</code> + <code>RunEngine</code></td><td>循环本体与步数控制</td></tr>
             <tr><td class="first"><code>parallelToolCalls</code></td><td>一轮多个 tool_calls 并发执行（工具级 <code>parallel: false</code> 独占）</td></tr>
@@ -526,6 +526,25 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
     <span class="kw">return</span> <span class="str">`已预订 ${date} × ${passengers} 人`</span>;
   },
 });</code></pre></div>
+        <p>工具多时可用<b>装饰器风格</b>——方法即工具、类即工具集，与 <code class="inline">createTool</code> 完全同一底层（同一份 Schema/类型/校验语义）：</p>
+        <div class="codeblock"><div class="cb-head"><span>weather-tools.ts</span><button class="copy">复制</button></div>
+<pre><code><span class="kw">import</span> { z } <span class="kw">from</span> <span class="str">"zod"</span>;
+<span class="kw">import</span> { tool, collectTools, type ToolMethodArgs } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
+
+<span class="kw">const</span> weatherSchema = <span class="type">z</span>.<span class="fn">object</span>({
+  city: <span class="type">z</span>.<span class="fn">string</span>().<span class="fn">describe</span>(<span class="str">"城市名"</span>),
+  days: <span class="type">z</span>.<span class="fn">number</span>().<span class="fn">int</span>().<span class="fn">min</span>(<span class="num">1</span>).<span class="fn">max</span>(<span class="num">7</span>).<span class="fn">default</span>(<span class="num">3</span>),
+});
+
+<span class="kw">class</span> <span class="type">WeatherTools</span> {
+  <span class="cmt">// 方法签名用 ToolMethodArgs 从 schema 推导，单一事实源不变</span>
+  <span class="fn">@tool</span>({ name: <span class="str">"weather_forecast"</span>, description: <span class="str">"查询天气预报"</span>, schema: weatherSchema })
+  <span class="fn">forecast</span>(args: ToolMethodArgs&lt;<span class="kw">typeof</span> weatherSchema>): <span class="kw">string</span> {
+    <span class="kw">return</span> <span class="str">`${args.city} 未来 ${args.days} 天：晴`</span>; <span class="cmt">// 返回 string 自动包成 { content }</span>
+  }
+}
+
+<span class="kw">const</span> weatherTools = <span class="fn">collectTools</span>(<span class="kw">new</span> <span class="type">WeatherTools</span>()); <span class="cmt">// Tool[]，直接喂 agent.tools</span></code></pre></div>
         <p>返回值 <code class="inline">ToolOutput</code> 的三种形态：</p>
         <table class="mini-tbl">
           <thead><tr><th>形态</th><th>去向</th></tr></thead>

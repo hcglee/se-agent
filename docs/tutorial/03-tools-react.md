@@ -277,6 +277,45 @@ const draftReport: Tool<{ topic: string }> = {
 callId 以 `tool_call_completed` 为准）；abort → 停止迭代转 CancelledError。后台竞速分流
 （`background`）对流式工具同样生效——转后台后 delta 仍随 run 通道继续发射。
 
+### 2.5 装饰器风格：@tool + collectTools
+
+工具多了想按领域组织？把方法标注成工具，类即工具集——与 `createTool` 完全同一底层
+（同一份 Schema/类型/校验语义），只是语法聚拢：
+
+```ts
+import { z } from "zod";
+import { tool, collectTools, type ToolMethodArgs } from "../src/tools/zod-tool.js";
+
+// schema 声明为常量：方法签名用它推导类型（TS 运行时拿不到参数静态类型，
+// 所以 schema 仍是显式声明——单一事实源不变）
+const weatherSchema = z.object({
+  city: z.string().min(1).describe("城市名，如：杭州"),
+  days: z.number().int().min(1).max(7).default(3).describe("预报天数"),
+});
+
+class WeatherTools {
+  @tool({ name: "weather_forecast", description: "查询未来几天天气预报", schema: weatherSchema })
+  forecast(args: ToolMethodArgs<typeof weatherSchema>): string {
+    return `${args.city} 未来 ${args.days} 天：晴，18~26°C`; // 返回 string 即可，自动包成 { content }
+  }
+
+  @tool({ name: "weather_ping", description: "无参工具示例" })
+  ping(): string {
+    return "pong"; // schema 缺省 = 无参工具
+  }
+}
+
+const weatherTools = collectTools(new WeatherTools()); // Tool[]，直接喂 agent.tools
+```
+
+要点：
+
+- **方法即工具**：`@tool` 的选项与 `createTool` 字段一一对应（`permission`/`parallel`/
+  `background` 同样可用）；方法第一个参数收强类型 args，第二个参数可选收 `ToolContext`。
+- **校验语义不变**：`collectTools` 内部经 `createTool` 收敛——字段级校验、错误转 tool
+  消息、string 自动包装，全部一致。
+- **继承链不收集**：`collectTools` 只扫实例自有原型方法（防误收基类方法）。
+
 ---
 
 ## 3. ToolContext 详解

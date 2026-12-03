@@ -52,6 +52,8 @@ export type { ContentPart, TextPart, ImageUrlPart, InputAudioPart, CustomPart } 
 
 // ---------- 工具 ----------
 export { createTool } from "./tools/zod-tool.js"; // 工具定义唯一入口（zod 适配）
+export { tool, collectTools } from "./tools/zod-tool.js"; // 装饰器风格（同一底层）
+export type { ToolMethodOptions, ToolMethodArgs } from "./tools/zod-tool.js";
 export { ToolRegistryImpl } from "./tools/registry.js";
 export { createKnowledgeSearchTool } from "./tools/knowledge-search.js";
 export { createAgentTool } from "./tools/agent-tool.js";

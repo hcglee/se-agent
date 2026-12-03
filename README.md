@@ -17,7 +17,7 @@ Chat Completions 服务商。
 |---|---|
 | 协议自研 | LLM 线上协议（SSE 解析器 / 线上协议映射）全手写；内核零依赖，适配器唯一入口 |
 | 一切皆事件 | 20 类事件 + EventBus 汇聚成委派树；`await run` 取结果 / `for await` 观测互不干扰 |
-| 工具系统 | zod 声明（`createTool`）、并行执行、权限管控、审批挂起恢复（LangGraph interrupt 语义）、后台任务、**流式工具**（`execute` 返回 AsyncGenerator → 逐块 `tool_result_delta`） |
+| 工具系统 | zod 声明（`createTool`，装饰器风格 `@tool` + `collectTools`）、并行执行、权限管控、审批挂起恢复（LangGraph interrupt 语义）、后台任务、**流式工具**（`execute` 返回 AsyncGenerator → 逐块 `tool_result_delta`） |
 | 运行中控制 | abort / interrupt / inject（随时插话）/ resume（任意点挂起原语）/ 心跳保活 |
 | 会话持久化 | `JsonFileStore` patch 合并 + 原子写；挂起快照跨进程恢复（进程重启接续） |
 | 记忆 | BufferMemory（对话记忆，**按会话分桶**——组合层"一实例多会话"跨会话零串扰 + 超限压缩：tool_call/tool_result 配对不拆散 + 可选摘要）、VectorMemory（RAG 注入）、knowledge_search、composeMemories |

@@ -1,13 +1,15 @@
 /**
- * 示例 07：createTool —— 像写普通函数一样定义工具（框架唯一工具定义入口）。
+ * 示例 07：createTool / @tool —— 像写普通函数一样定义工具（框架唯一工具定义入口）。
  *
- * 两个场景：
+ * 三个场景：
  * 1. 真机：zod schema 一份声明同时产出 JSON Schema（给模型）、强类型 args（给 execute）、
  *    运行时校验（给执行器）。模型正常传参 → 工具执行 → 预订成功。
  * 2. 确定性拦截断言：手动传入不匹配参数（date 用中文、passengers 传字符串）——
  *    safeParse 拦截，抛带字段级原因的 SEError，ToolExecutor 会把它转成
  *    "工具执行出错: 参数校验失败（请修正参数后重试）: date: ..." 的 tool 消息
  *    喂回模型，引导修正后重试（不中断循环）。
+ * 3. 装饰器风格（离线）：@tool 标注类方法 + collectTools 收集——方法即工具、
+ *    类即工具集，校验语义与 createTool 完全一致。
  *
  * 前置：npm i（zod 是唯一运行时依赖）
  *   SE_BASE_URL=https://api.siliconflow.cn/v1 \
@@ -18,7 +20,7 @@
 import { z } from "zod";
 import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
-import { createTool } from "../src/tools/zod-tool.js";
+import { createTool, tool, collectTools, type ToolMethodArgs } from "../src/tools/zod-tool.js";
 import { SEAgent } from "../src/runtime/agent.js";
 import { SEError } from "../src/core/errors.js";
 import type { AgentRunResult, RunContext } from "../src/core/types/run.js";
@@ -77,6 +79,50 @@ async function main(): Promise<number> {
   }
   console.log("✅ 场景 2 通过（不匹配参数被拦截，字段级错误将作为 tool 消息喂回模型引导修正重试）");
 
+  // ---------- 场景 3（离线确定性）：装饰器风格——类方法即工具 ----------
+  // schema 常量 + ToolMethodArgs：方法签名仍从 schema 推导（单一事实源）；
+  // collectTools 收集，校验语义与 createTool 完全一致。
+  const weatherSchema = z.object({
+    city: z.string().min(1).describe("城市名，如：杭州"),
+    days: z.number().int().min(1).max(7).default(3).describe("预报天数"),
+  });
+
+  class WeatherTools {
+    @tool({ name: "weather_forecast", description: "查询未来几天天气预报", schema: weatherSchema })
+    // 方法返回 string 即可（自动包成 { content }）；需要 data 时返回完整 ToolOutput
+    forecast(args: ToolMethodArgs<typeof weatherSchema>): string {
+      return `${args.city} 未来 ${args.days} 天：晴，18~26°C`;
+    }
+
+    @tool({ name: "weather_ping", description: "无参工具示例（schema 缺省）" })
+    ping(): string {
+      return "pong";
+    }
+  }
+
+  const weatherTools = collectTools(new WeatherTools());
+  if (weatherTools.length !== 2) {
+    console.error(`❌ 场景 3 断言失败：collectTools 应收集 2 个工具，实得 ${weatherTools.length}`);
+    return 1;
+  }
+  const forecast = weatherTools.find((t) => t.name === "weather_forecast")!;
+  const ok = (await forecast.execute({ city: "杭州", days: 3 }, mockCtx)) as { content: string };
+  if (!ok.content.includes("杭州")) {
+    console.error("❌ 场景 3 断言失败：合法参数执行结果异常", ok);
+    return 1;
+  }
+  let caught3: unknown;
+  try {
+    await forecast.execute({ days: 99 } as never, mockCtx); // days 越界 → 校验拦截
+  } catch (e) {
+    caught3 = e;
+  }
+  if (!(caught3 instanceof SEError) || !(caught3.message.includes("days"))) {
+    console.error("❌ 场景 3 断言失败：装饰器工具未执行参数校验", caught3);
+    return 1;
+  }
+  console.log(`✅ 场景 3 通过（@tool + collectTools：2 个类方法收集为工具，校验语义与 createTool 一致）`);
+
   // ---------- 场景 1：真机正常调用（模型传参 → 校验通过 → 执行） ----------
   const agent = new SEAgent({
     name: "zod-demo",
@@ -99,7 +145,7 @@ async function main(): Promise<number> {
     return 1;
   }
   console.log("✅ 场景 1 通过（zod 工具真机调用成功，args 强类型无断言）");
-  console.log("✅ 示例 07 通过（createTool：一份声明 = Schema + 类型 + 校验拦截）");
+  console.log("✅ 示例 07 通过（createTool / @tool：一份声明 = Schema + 类型 + 校验拦截）");
   return 0;
 }
 
