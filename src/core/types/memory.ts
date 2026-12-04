@@ -26,6 +26,14 @@ export interface CompressionOutcome {
  * tool_call/tool_result 配对不拆散由实现自行保证（内置实现已处理）。
  */
 export interface MemoryCompressor {
+  /**
+   * 压缩本次历史。
+   * @param messages 当前会话的全部对话历史（时间序）——压缩前输入，实现从中决定保留什么
+   * @param ctx 运行上下文：sessionId（按会话定制策略）、logger（内部日志 / 降级告警）、
+   *   emit（需要时发自定义事件进事件流）
+   * @returns 压缩结果：messages 必须是压缩后的**新数组**（返回入参原数组 = 本次无可压缩，
+   *   不发事件不落盘）；summarized 表示是否产生了摘要，透传给 memory_compacted 事件
+   */
   compress(messages: ChatMessage[], ctx: RunContext): CompressionOutcome | Promise<CompressionOutcome>;
 }
 

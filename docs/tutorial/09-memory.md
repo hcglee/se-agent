@@ -165,10 +165,19 @@ const memory = new BufferMemory({
 });
 ```
 
-契约：返回压缩后的**新数组**（返回原数组 = 本次无可压缩，不发事件不落盘）；
-`tool_call/tool_result` 配对不拆散由实现自行保证（内置实现已处理）；返回的
-`summarized` 透传给 `MemoryCompactedEvent`。`strategy: "none"` 优先级最高——完全关闭
-压缩，compressor 不生效。
+**接口契约（逐方法逐参数）**：
+
+| 成员 | 含义 |
+|---|---|
+| `compress(messages, ctx)` | 唯一方法：历史超过 `maxMessages` 阈值时由 Memory 调用（`load` 时惰性检查，每次至多一次），同步返回或 `Promise` 均可 |
+| `messages` 参数 | 当前会话的**全部对话历史**（时间序）——压缩前输入，实现从中决定保留什么 |
+| `ctx` 参数 | `RunContext`：`sessionId`（按会话定制策略）、`logger`（内部日志 / 降级告警）、`emit`（需要时发自定义事件进事件流） |
+| 返回 `messages` | 压缩后的**新数组**，将成为注入 prompt 的新历史；返回入参原数组 = 本次无可压缩（不发事件、不落盘） |
+| 返回 `summarized?` | 是否产生了摘要：透传给 `MemoryCompactedEvent.summarized`，UI 据此区分"已生成摘要"与"直接截断" |
+
+实现责任归实现方：`tool_call/tool_result` 配对不拆散由实现自行保证（内置实现已处理）；
+压缩失败的兜底策略也由实现决定（内置 SummarizeCompressor 摘要失败自动降级为截断，不阻断 run）。
+`strategy: "none"` 优先级最高——完全关闭压缩，compressor 不生效。
 
 ## 4. VectorMemory：知识注入 RAG
 

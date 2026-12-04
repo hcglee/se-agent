@@ -1037,7 +1037,17 @@ const store2 = new JsonFileStore("./.se-sessions", {
 });
 ```
 
-注意：删除 paused 记录会使挂起恢复失效，策略自行权衡。
+**接口契约（逐方法逐参数）**：
+
+| 成员 | 含义 |
+|---|---|
+| `selectDrops(runs, sessionId)` | 唯一方法：本会话产生**终态 run** 落盘时由 store 调用（每 run 至多评估一次，不随步进高频触发），同步返回或 `Promise` 均可 |
+| `runs` 参数 | 该会话当前**全部** run 记录（含刚落盘的终态 run）——字段见 `PersistedRun`（`status` / `updatedAt` / `messages` / `pending` 等），策略据其自行排序、筛选 |
+| `sessionId` 参数 | 策略所属会话——一个 store 服务多个会话，需要按会话定制清理时用 |
+| 返回值 | 要删除的 `runId[]`（**空数组 = 全部保留**）；框架据此删除对应 run 记录文件，返回不存在的 runId 会被安全忽略 |
+
+注意：删除 `paused` 记录会使挂起恢复失效（除非明确要放弃挂起 run，否则应保留），风险归
+策略实现方权衡；策略只在 JsonFileStore 这类消费该端口的存储内生效，评估本身不落盘。
 
 `SessionStore` 是接口，`JsonFileStore` 是参考实现——数据库 / Redis 等后端实现同一契约（`save` / `load` / `list` / `deleteRun` / `delete`）即可接入。
 

@@ -60,7 +60,14 @@ export interface PersistedSession {
  * 注意：删除 paused 记录会使挂起恢复失效——除非明确要放弃挂起 run，否则应保留。
  */
 export interface RunRetentionPolicy {
-  /** 返回可删除的 runId 集合（空数组 = 全部保留）；runs 为该会话当前全部 run 记录 */
+  /**
+   * 评估本会话哪些 run 记录可以删除。
+   * @param runs 该会话当前**全部** run 记录（含刚落盘的终态 run；字段见 PersistedRun：
+   *   status / updatedAt / messages / pending 等）
+   * @param sessionId 所属会话——一个 store 服务多个会话，需要按会话定制清理时用
+   * @returns 要删除的 runId 集合（空数组 = 全部保留），同步数组或 Promise 均可；
+   *   返回不存在的 runId 会被安全忽略
+   */
   selectDrops(runs: PersistedRun[], sessionId: string): string[] | Promise<string[]>;
 }
 
