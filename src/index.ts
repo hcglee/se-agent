@@ -222,7 +222,6 @@ export {
   RunCompletedEvent,
   RunFailedEvent,
   RunCancelledEvent,
-  FinalAnswerEvent,
   MemoryCompactedEvent,
   MemoryWarningEvent,
   PersistenceWarningEvent,

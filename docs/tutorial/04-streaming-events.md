@@ -10,7 +10,7 @@ se-agent 的核心设计是**一切皆事件**：Runner（`src/runtime/runner.ts
 
 消费侧用 `ev instanceof TextDeltaEvent` 判别事件类型，instanceof 收窄即得完整字段类型
 （参照 OpenAI Agents SDK 的 RunItem 类体系）。本章是事件主题的**唯一归属篇**：
-24 个事件子类、流式机制、心跳与运行中控制全部在这里讲透。事件总线（多 Agent 汇聚）与轨迹落盘见 [07 可观测性](./07-observability.md)。
+23 个事件子类、流式机制、心跳与运行中控制全部在这里讲透。事件总线（多 Agent 汇聚）与轨迹落盘见 [07 可观测性](./07-observability.md)。
 
 ## 1. AgentRun：一个句柄，三种消费
 
@@ -134,7 +134,7 @@ const result2 = await run2;                                 // status === "cance
 | `sessionId` | `string` | 会话 ID（`RunOptions.sessionId`，缺省自动生成） |
 | `type` | `string` | 事件名（如 `"llm_text_delta"`），与子类一一对应，供序列化/日志/跨语言消费 |
 
-### 24 个事件子类全表
+### 23 个事件子类全表
 
 | type 事件名 | 子类 | 触发时机 | 关键字段 |
 |---|---|---|---|
@@ -155,7 +155,6 @@ const result2 = await run2;                                 // status === "cance
 | `step_completed` | `StepCompletedEvent` | 每个循环步完成 | `step: number`（**已递增后的值**，与下一条 `step_started` 相同） |
 | `heartbeat` | `HeartbeatEvent` | 通道静默达到间隔的保活信号（见第 6 节） | `step: number` |
 | `run_completed` | `RunCompletedEvent` | 成功终态 | `output: string`、`steps: number`、`usage?: TokenUsage` |
-| `final_answer` | `FinalAnswerEvent` | **最终答案确定**（紧邻 run_completed 之前）：ReAct 流式 delta 无法预知本轮是否最终答案（取决于模型本轮是否调工具），UI 收到后把此前最后一段连续 text_delta 从"过程"区**移除**并放入"答案"区（归位 = 移动而非复制，否则同一段文本重复展示） | `output: string`（完整最终文本）、`steps: number` |
 | `run_failed` | `RunFailedEvent` | 失败终态（含超步数 `MaxStepsError` 与结构化输出 `SEError`） | `error: ErrorSummary`——`{ name, message, status?, retryable?, body? }`（ProtocolError 自动填充 status/body，按 429/5xx 启发 retryable） |
 | `run_cancelled` | `RunCancelledEvent` | abort 终态 | `reason?: string`、（结果对象另有 `partialOutput`：中断前已生成的正文） |
 | `memory_compacted` | `MemoryCompactedEvent` | BufferMemory 压缩完成（每次压缩一条，见 [09 记忆](./09-memory.md)） | `before`、`after`、`removed`、`summarized: boolean` |
@@ -233,7 +232,6 @@ run_started(input)
 │   │    └─ llm_response(step=1, finishReason="stop")
 │   └─ step_completed(step=2)
 │
-├─ final_answer(output="...", steps=2)      ← 最终答案确定（UI 把最后一段 delta 归位为答案）
 └─ run_completed(output, steps=2, usage?)
 ```
 
@@ -248,10 +246,8 @@ run_started(input)
   `step_started`）；`heartbeat` 可能在任何静默期出现（长工具执行、慢响应、挂起等待）
 - **终态三选一**：`run_completed` / `run_failed`（含 `max_steps` 状态）/
   `run_cancelled`；`run_paused` 是第四种合法终点（interrupt 或持久化挂起）
-- **final_answer 恒在 run_completed 前**：正常完成路径（含结构化输出 / force_answer）都会
-  先发 `final_answer`（完整最终文本），再发 `run_completed`
 - `onMaxSteps: "force_answer"` 的收尾请求是一次"裸调用"：只发 `llm_response` →
-  `final_answer` → `run_completed`，不发 `llm_request` 与 `step_*`（第 7.2 节）
+  `run_completed`，不发 `llm_request` 与 `step_*`（第 7.2 节）
 
 ### 5.1 三个时刻的时序契约（后端必读）
 

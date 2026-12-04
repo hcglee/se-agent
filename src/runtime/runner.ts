@@ -944,9 +944,6 @@ export class RunEngine {
     };
     this.lastResult = result;
     await this.persist();
-    // 最终答案确定（流式 delta 无法预知本轮是否最终答案——取决于模型是否调用工具；
-    // UI 收到后把此前最后一段连续 text_delta 归位为最终答案展示）
-    this.emit({ type: "final_answer", output, steps: this.state.step });
     this.emit({
       type: "run_completed",
       output,

@@ -212,7 +212,7 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
        └─ emit run_completed（或 run_failed / run_cancelled / run_paused）</code></pre></div>
         <ul>
           <li><b>ReAct 循环</b>（Reason → Action → Observation → 循环）是 Agent 干活的核心机制，包括步数控制（<code class="inline">maxSteps</code> 默认 10）、并行执行、权限管控、挂起恢复——见 03 章。</li>
-          <li><b>事件流</b>（每一步的 emit）是消费侧的仪表盘：24 类事件全表、abort / interrupt / inject 三种运行控制——见 04 章。</li>
+          <li><b>事件流</b>（每一步的 emit）是消费侧的仪表盘：23 类事件全表、abort / interrupt / inject 三种运行控制——见 04 章。</li>
           <li><b>思考链（reasoning）只进事件流、永不进消息栈</b>——它不影响上下文与循环判断，纯给 UI / 日志围观用。</li>
         </ul>
 
@@ -811,7 +811,7 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
         <p>se-agent 的核心设计是<b>一切皆事件</b>：Runner 是全框架唯一的状态机，所有行为——循环推进、流式增量、工具执行、插话、挂起、心跳保活——都通过统一的事件类体系 <code class="inline">SEEvent</code> 对外表达。<code class="inline">agent.run()</code> 返回的 AgentRun 是一个"三合一"句柄：await 拿结果、for await 订阅事件流、方法做运行中控制。消费侧用 <code class="inline">ev instanceof TextDeltaEvent</code> 判别，instanceof 收窄即得完整字段类型。</p>
         <div class="toc-card"><div class="tc-cap">本章小节</div><ol>
           <li><a href="#ch04-1">AgentRun：一个句柄，三种消费</a></li>
-          <li><a href="#ch04-2">SEEvent 类体系与 24 个事件</a></li>
+          <li><a href="#ch04-2">SEEvent 类体系与 23 个事件</a></li>
           <li><a href="#ch04-3">instanceof 判别消费</a></li>
           <li><a href="#ch04-4">事件时序图</a></li>
           <li><a href="#ch04-4b">三个时刻的时序契约</a></li>
@@ -840,7 +840,7 @@ run.<span class="fn">resume</span>(suspendId, data);    <span class="cmt">// 向
           <li><b>for await 不消费也不影响运行</b>：事件在 run 生命周期内缓存于引擎内部队列，没人消费只是白存，循环逻辑完全独立推进；中途 break、只消费一部分都只影响你自己的视图。run 结束后迭代器收到 done 关闭；<b>晚于 run 结束的事件</b>（如后台任务完成）只进 EventBus。</li>
           <li>三种消费作用于<b>同一次 run</b>，可自由组合——典型姿势：先 for await 围观直播，结束后 await 拿结果（examples/01 就是这么写的）。</li>
         </ul>
-        <p>24 类事件按组分：</p>
+        <p>23 类事件按组分：</p>
         <table class="mini-tbl">
           <thead><tr><th>组</th><th>事件</th></tr></thead>
           <tbody>
@@ -851,7 +851,7 @@ run.<span class="fn">resume</span>(suspendId, data);    <span class="cmt">// 向
           </tbody>
         </table>
 
-        <h3 id="ch04-2">SEEvent 类体系与 24 个事件</h3>
+        <h3 id="ch04-2">SEEvent 类体系与 23 个事件</h3>
         <p>事件定义在 <code class="inline">src/core/types/events.ts</code>：基类只承载基座字段与 type 事件名，20 个子类各自承载业务字段。Runner 内部发射的是纯数据联合，在 emit 边界经穷尽 switch 统一构造为类实例——<b>漏掉任何一种事件，TypeScript 编译直接报错</b>，保证子类体系与内核同步。基座字段（每条事件都有）：</p>
         <table class="mini-tbl">
           <thead><tr><th>字段</th><th>说明</th></tr></thead>
@@ -861,7 +861,7 @@ run.<span class="fn">resume</span>(suspendId, data);    <span class="cmt">// 向
             <tr><td class="first"><code>agentName</code> / <code>sessionId</code></td><td>发射事件的 Agent 名 / 会话 ID（缺省自动生成）</td></tr>
           </tbody>
         </table>
-        <p>24 个事件子类全表：</p>
+        <p>23 个事件子类全表：</p>
         <table class="mini-tbl">
           <thead><tr><th>type 事件名</th><th>触发时机与关键字段</th></tr></thead>
           <tbody>
@@ -884,7 +884,6 @@ run.<span class="fn">resume</span>(suspendId, data);    <span class="cmt">// 向
             <tr><td class="first"><code>run_completed</code></td><td>成功终态；<code>output</code>、<code>steps</code>、<code>usage?</code></td></tr>
             <tr><td class="first"><code>run_failed</code></td><td>失败终态（含超步数与结构化输出 SEError）；<code>error</code></td></tr>
             <tr><td class="first"><code>run_cancelled</code></td><td>abort 终态；<code>reason?</code>；结果对象另有 <code>partialOutput</code>（中断前已生成的正文）</td></tr>
-            <tr><td class="first"><code>final_answer</code></td><td>最终答案确定（紧邻 run_completed 前）：ReAct 流式 delta 无法预知本轮是否最终答案，UI 收到后把最后一段连续 delta 归位为答案；<code>output / steps</code></td></tr>
             <tr><td class="first"><code>memory_compacted</code></td><td>BufferMemory 压缩完成；<code>before / after / removed / summarized</code></td></tr>
             <tr><td class="first"><code>memory_warning</code></td><td>memory.append 失败（非致命，同步进 <code>AgentRunResult.warnings</code>）；<code>phase / error</code></td></tr>
             <tr><td class="first"><code>persistence_warning</code></td><td>落盘失败（非致命，同步进 <code>AgentRunResult.warnings</code>）；<code>phase / error</code></td></tr>
@@ -2377,7 +2376,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
             <tr>
               <td class="first">现在<br><span style="color:var(--brand);font-weight:700;">NOW</span></td>
               <td>把已有能力打磨到生产可用</td>
-              <td><b>当前的全部焦点。</b>薄内核 + 24 类事件（02–04 章）、工具/记忆/技能/结构化输出/HITL（03、08、09、11 章）、Team/Org/Super-agent 组合层（12–13 章）——RSI 依赖的每一块地基先做扎实。</td>
+              <td><b>当前的全部焦点。</b>薄内核 + 23 类事件（02–04 章）、工具/记忆/技能/结构化输出/HITL（03、08、09、11 章）、Team/Org/Super-agent 组合层（12–13 章）——RSI 依赖的每一块地基先做扎实。</td>
             </tr>
             <tr>
               <td class="first">下一步<br><span style="color:var(--teal);font-weight:700;">NEXT</span></td>
@@ -2429,7 +2428,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
           <li><b>先离线后真机</b>：所有示例都是"离线剧本 + 真机"双模式；开发时先让剧本模式绿，再切端点验证。</li>
           <li><b>schema 一处声明</b>：结构化裁决（Router、审批）全部走 <code class="inline">RunOptions.schema</code>，不要手写 JSON 解析。</li>
           <li><b>组合层用同一实例</b>：BufferMemory 按 sessionId 分桶，一个实例服务整个 Team/Org 的多会话。</li>
-          <li><b>观测先于调试</b>：遇到问题先开 <code class="inline">for await</code> 事件打印——24 类事件足够定位 90% 的问题。</li>
+          <li><b>观测先于调试</b>：遇到问题先开 <code class="inline">for await</code> 事件打印——23 类事件足够定位 90% 的问题。</li>
           <li><b>扩展先问章程</b>：想给内核加功能时，先问"砍掉它内核还能不能跑"——能，就写成中间件或组合层。</li>
         </ol>
         <div class="demo-ref">全量示例索引见仓库 <a href="https://github.com/hcglee/se-agent/tree/main/examples">examples/</a> 目录（demo:01–19 一键运行）。</div>
