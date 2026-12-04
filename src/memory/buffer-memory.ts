@@ -24,14 +24,26 @@ export interface CompressionConfig {
   maxMessages?: number;
   /** 压缩后保留最近 N 条原始消息（默认 4；配对不拆散可能多留几条） */
   keepRecent?: number;
-  /** 摘要模型：传入则被压缩的旧消息经它产出摘要注入历史开头；不传则超限旧消息直接截断 */
+  /** 摘要模型：strategy 为 "summarize" 时用于生成摘要 */
   model?: Model;
+  /**
+   * 压缩策略（缺省：配了 model 为 "summarize"，否则 "truncate"）：
+   * - "summarize"：被压缩旧消息经 model 产出摘要注入历史开头（摘要失败降级为截断，不阻断 run）
+   * - "truncate"：直接截断——静默丢历史！每次压缩发 memory_compacted 事件，应用应提示用户
+   * - "none"：不压缩，历史无限增长（长会话上下文上限由应用负责）
+   */
+  strategy?: "summarize" | "truncate" | "none";
 }
 
 export interface BufferMemoryOptions {
   /** 可选 SessionStore 背书：append 落盘、load 从 store 恢复（跨进程记忆） */
   store?: SessionStore;
-  /** 记忆压缩（可选；不配置则历史无限增长，长会话请务必配置） */
+  /**
+   * 记忆压缩兜底（默认开启！）：历史超过 maxMessages（默认 40）触发压缩，默认策略
+   * truncate 保留最近 keepRecent（默认 4）条——旧上下文会被移除并随 store 落盘覆盖。
+   * 每次压缩发 name:"memory_compacted" 自定义事件（payload: { before, after, removed,
+   * summarized }），应用据此提示"较早对话已压缩"；strategy:"none" 完全关闭压缩。
+   */
   compression?: CompressionConfig;
 }
 
@@ -48,12 +60,14 @@ export class BufferMemory implements Memory {
   private maxMessages: number;
   private keepRecent: number;
   private summaryModel?: Model;
+  private strategy: "summarize" | "truncate" | "none";
 
   constructor(options: BufferMemoryOptions = {}) {
     this.store = options.store;
     this.maxMessages = options.compression?.maxMessages ?? DEFAULT_MAX_MESSAGES;
     this.keepRecent = options.compression?.keepRecent ?? DEFAULT_KEEP_RECENT;
     this.summaryModel = options.compression?.model;
+    this.strategy = options.compression?.strategy ?? (options.compression?.model ? "summarize" : "truncate");
   }
 
   /** 会话桶（store 背书时桶内以落盘历史为准——load 一次，此后进程内为准） */
@@ -75,7 +89,7 @@ export class BufferMemory implements Memory {
       bucket.length = 0;
       bucket.push(...persisted);
     }
-    if (bucket.length > this.maxMessages) await this.compress(ctx, bucket);
+    if (this.strategy !== "none" && bucket.length > this.maxMessages) await this.compress(ctx, bucket);
     return bucket;
   }
 
@@ -102,7 +116,7 @@ export class BufferMemory implements Memory {
     const oldPart = bucket.slice(0, cut);
     const keepPart = bucket.slice(cut);
     let summary: string | undefined;
-    if (this.summaryModel) {
+    if (this.strategy === "summarize" && this.summaryModel) {
       try {
         summary = await this.summarize(oldPart);
       } catch (e) {
@@ -115,6 +129,13 @@ export class BufferMemory implements Memory {
       : keepPart;
     bucket.length = 0;
     bucket.push(...compressed);
+    // 压缩可观测（自定义事件）：应用据此向用户提示"较早对话已压缩"，避免"看得见、模型看不见"的落差
+    ctx.emit("memory_compacted", {
+      before,
+      after: bucket.length,
+      removed: before - bucket.length,
+      summarized: Boolean(summary),
+    });
     ctx.logger.info("memory 已压缩", { before, after: bucket.length });
     if (this.store) await this.store.save({ sessionId: ctx.sessionId, messages: [...bucket] });
   }

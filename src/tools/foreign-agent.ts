@@ -14,7 +14,7 @@
  * 任务语义、可观测的委派节点）。远端 agent 想走 MCP 也行（createMcpTools），但那
  * 只是一个工具——要进委派树、要 parentRunId 溯源，用本层。
  */
-import { SEError } from "../core/errors.js";
+import { SEError, toErrorSummary } from "../core/errors.js";
 import {
   RunCancelledEvent,
   RunCompletedEvent,
@@ -241,7 +241,7 @@ class ForeignAgentRun implements AgentRun {
       if (handlerError !== undefined && !this.controller.signal.aborted) {
         // handler 抛错且非取消：按失败收场
         const err = handlerError instanceof Error ? handlerError : new SEError(String(handlerError));
-        emit(new RunFailedEvent(base, { type: "run_failed", error: { name: err.name, message: err.message } }));
+        emit(new RunFailedEvent(base, { type: "run_failed", error: toErrorSummary(err) }));
         return this.settle("failed", undefined, err);
       }
       // 父 abort 级联 / 超时（abort 赢得竞速）
@@ -262,7 +262,7 @@ class ForeignAgentRun implements AgentRun {
     } catch (e) {
       // handler 成功但结果整理/事件阶段异常：按失败收场
       const err = e instanceof Error ? e : new SEError(String(e));
-      emit(new RunFailedEvent(base, { type: "run_failed", error: { name: err.name, message: err.message } }));
+      emit(new RunFailedEvent(base, { type: "run_failed", error: toErrorSummary(err) }));
       return this.settle("failed", undefined, err);
     }
   }

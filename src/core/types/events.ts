@@ -79,7 +79,22 @@ export interface MessageInjectedSeed { type: "message_injected"; step: number; m
 export interface StepCompletedSeed { type: "step_completed"; step: number }
 export interface HeartbeatSeed { type: "heartbeat"; step: number }
 export interface RunCompletedSeed { type: "run_completed"; output: string; steps: number; usage?: TokenUsage }
-export interface RunFailedSeed { type: "run_failed"; error: { name: string; message: string } }
+/**
+ * 可序列化的错误摘要（失败事件的载体）：保留协议层已有结构（HTTP status/body 等），
+ * 后端无需正则解析 message 即可分类（401 密钥 / 429 限流 / 5xx 服务端 / 网络超时），
+ * 跨 IPC/JSON 后字段仍完整。由 toErrorSummary（core/errors）从 Error 实例统一提取。
+ */
+export interface ErrorSummary {
+  name: string;
+  message: string;
+  /** HTTP 状态码（ProtocolError 时存在）：401/403/429/5xx… */
+  status?: number;
+  /** 是否值得重试（按 status 启发：429 与 5xx 为 true；无 status 时缺省） */
+  retryable?: boolean;
+  /** 服务商原始响应体截断（ProtocolError 时存在，≤500 字符，用于诊断） */
+  body?: string;
+}
+export interface RunFailedSeed { type: "run_failed"; error: ErrorSummary }
 export interface RunCancelledSeed { type: "run_cancelled"; reason?: string }
 /** 唯一逃生舱：为工具/策略开新事件之前，先考虑新增子类 */
 export interface SECustomSeed { type: "custom"; name: string; payload: unknown }
@@ -312,7 +327,7 @@ export class RunCompletedEvent extends SEEvent {
 
 export class RunFailedEvent extends SEEvent {
   declare readonly type: "run_failed";
-  readonly error: { name: string; message: string };
+  readonly error: ErrorSummary;
   constructor(base: SEEventBase, seed: RunFailedSeed) {
     super(base, seed.type);
     this.error = seed.error;

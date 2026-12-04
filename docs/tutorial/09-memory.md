@@ -99,20 +99,28 @@ const memory = new BufferMemory({
   compression: {
     maxMessages: 40,   // 触发阈值：load 时历史超过 40 条则压缩（默认 40）
     keepRecent: 4,     // 压缩后保留最近 4 条原始消息（默认 4）
-    model,             // 可选：摘要模型。传入则旧消息经它产出摘要注入开头；不传则直接截断
+    model,             // 摘要模型：strategy 为 summarize 时使用
+    strategy: "summarize", // 显式策略（缺省：配了 model 为 summarize，否则 truncate）
   },
 });
 ```
 
-三个关键行为：
+**注意：压缩兜底默认开启**——不配置 `compression` 也会在 40 条触发 `truncate` 截断
+（旧上下文被移除，配 store 时还会落盘覆盖）。要完全关闭：`strategy: "none"`
+（历史无限增长，长会话上下文上限由应用负责）。三个关键行为：
 
 1. **触发时机**：`load` 时惰性检查（`append` 后超限不立刻压缩，下一轮 run 开始时统一压）；
 2. **配对不拆散**：切割点落在 tool 消息上时自动左移，把 tool 结果与其
    `assistant(toolCalls)` 一起留在保留区——压缩后的消息栈永远满足 Chat Completions
    的严格成对约束（这是 [03 章](./03-tools-react.md)反复强调的硬约束，压缩不能破坏它）；
-3. **摘要注入**：配了 `model` 则把被压缩的旧消息交给它产出结构化摘要
+3. **摘要注入**：`strategy: "summarize"` 时把被压缩的旧消息交给 `model` 产出结构化摘要
    （保留个人事实/数字/未完成事项），以 `[早前对话摘要]` 标记消息插入历史开头；
-   没配则超限旧消息直接丢弃。**摘要失败自动降级为截断**，不阻断本次 run。
+   `strategy: "truncate"` 则超限旧消息直接丢弃。**摘要失败自动降级为截断**，不阻断本次 run。
+
+**压缩是可观测的**：每次压缩发 `name: "memory_compacted"` 自定义事件
+（payload：`{ before, after, removed, summarized }`），事件流（含 eventBus）都能收到。
+UI 据此提示"较早对话已压缩"，避免"界面看得见、模型看不见"的静默落差——桌面端长会话
+建议必接这个事件。
 
 示例 09 的离线断言演示了完整过程（10 条合成历史 → 压缩成 4 条）：
 
@@ -280,7 +288,7 @@ function createKVMemory(kv: KVClient): Memory {
 | API | 说明 |
 |---|---|
 | `new BufferMemory({ store?, compression? })` | 对话记忆；`store` 背书跨进程，`compression` 控制压缩 |
-| `CompressionConfig { maxMessages?, keepRecent?, model? }` | 阈值（默认 40）/ 保留条数（默认 4）/ 可选摘要模型（不传则截断） |
+| `CompressionConfig { maxMessages?, keepRecent?, model?, strategy? }` | 阈值（默认 40）/ 保留条数（默认 4）/ 摘要模型 / 策略 summarize-truncate-none（缺省：有 model 为 summarize，否则 truncate） |
 | `new VectorMemory({ store?, embed?, topK?, minScore? })` | 知识注入 RAG；默认 InMemoryVectorStore + hashEmbedding |
 | `vectorMemory.add(items)` | 显式填充知识库（`{ text, meta? }[]`，id 自动生成） |
 | `composeMemories(...memories)` | 多记忆组合：load 拼接、append/clear 广播 |

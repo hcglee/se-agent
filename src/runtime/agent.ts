@@ -28,6 +28,8 @@ export class SEAgent {
   private backgroundTasks = new BackgroundTaskManager();
   /** B 路线挂起快照（按 sessionId 暂存，供 resumeRun 恢复重放；配置 store 后同状态落盘，跨进程可恢复） */
   private suspendedRuns = new Map<string, SuspendedSnapshot>();
+  /** 同会话串行排队尾指针（serializeSameSession 开启时生效；按 sessionId 隔离） */
+  private sessionQueues = new Map<string, Promise<unknown>>();
   private deps: RunnerDeps;
 
   constructor(public readonly config: AgentConfig) {
@@ -65,6 +67,7 @@ export class SEAgent {
       backgroundThresholdMs: config.backgroundThresholdMs ?? 2000,
       onPauseSnapshot: (snap) => this.suspendedRuns.set(snap.init.sessionId, snap),
       heartbeatInterval: config.heartbeatInterval ?? DEFAULT_HEARTBEAT_SEC,
+      maxBuffered: config.maxBuffered ?? 2000,
     };
   }
 
@@ -88,12 +91,17 @@ export class SEAgent {
     return this.backgroundTasks.cancel(taskId, reason);
   }
 
-  /** 发起一次 run：返回事件流句柄（await 拿最终结果 / for await 订阅事件 / abort·interrupt·inject 控制） */
+  /** 发起一次 run：返回事件流句柄（await 拿最终结果 / for await 订阅事件 / abort·interrupt·inject 控制）。
+   * serializeSameSession 开启时同会话 run 经启动闸门排队（前一个终态并收尾后才启动本轮）。 */
   run(input: RunInput, opts: RunOptions = {}): AgentRun {
+    const sessionId = opts.sessionId ?? crypto.randomUUID();
+    const startGate = this.config.serializeSameSession
+      ? (this.sessionQueues.get(sessionId) ?? Promise.resolve())
+      : undefined;
     const controller = new AbortController();
     const engine = new RunEngine(this.deps, {
       input,
-      sessionId: opts.sessionId ?? crypto.randomUUID(),
+      sessionId,
       ...(opts.parentRunId ? { parentRunId: opts.parentRunId } : {}),
       depth: opts.depth ?? 0,
       externalSignal: opts.signal,
@@ -108,7 +116,12 @@ export class SEAgent {
       ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
       ...(opts.maxTokens !== undefined ? { maxTokens: opts.maxTokens } : {}),
       ...(opts.heartbeatInterval !== undefined ? { heartbeatOverride: opts.heartbeatInterval } : {}),
+      ...(startGate ? { startGate } : {}),
     });
+    if (startGate) {
+      // 排队尾指针：本 run 完整收尾（含中间件洋葱）后才放行下一个同会话 run
+      this.sessionQueues.set(sessionId, engine.settled.then(() => undefined, () => undefined));
+    }
     return engine.toAgentRun();
   }
 

@@ -34,6 +34,24 @@ export class ProtocolError extends SEError {
   }
 }
 
+/**
+ * 错误 → 可序列化摘要（失败事件统一载体）：保留协议层结构化信息（status/body），
+ * 按状态码启发 retryable（429/5xx）。业务侧按字段分类展示（检查密钥/稍后重试/
+ * 检查网络），无需解析 message 文本；跨 IPC/JSON 后字段完整。
+ */
+export function toErrorSummary(e: Error): import("./types/events.js").ErrorSummary {
+  const status = e instanceof ProtocolError ? e.status : undefined;
+  const body = e instanceof ProtocolError ? e.body : undefined;
+  const retryable = status !== undefined ? status === 429 || status >= 500 : undefined;
+  return {
+    name: e.name,
+    message: e.message,
+    ...(status !== undefined ? { status } : {}),
+    ...(retryable !== undefined ? { retryable } : {}),
+    ...(body ? { body: body.slice(0, 500) } : {}),
+  };
+}
+
 /** 判断异常是否为 Abort/Timeout 类（fetch 被信号中止、请求超时） */
 export function isAbortLike(e: unknown): boolean {
   return e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError");

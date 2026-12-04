@@ -20,7 +20,7 @@
  * maxRounds）」→ TeamRunResult{ output=末位发言, transcript, status }。
  * 团队级事件：run_started / custom(team_turn_completed) / 终态；成员级事件原样转发。
  */
-import { SEError } from "../core/errors.js";
+import { SEError, toErrorSummary } from "../core/errors.js";
 import { textContentOf } from "../core/types/content.js";
 import type { ContentPart } from "../core/types/content.js";
 import type { ChatMessage, Model } from "../core/types/llm.js";
@@ -391,7 +391,7 @@ class TeamRunImpl implements TeamRun {
       const reason = typeof this.controller.signal.reason === "string" ? this.controller.signal.reason : undefined;
       emit(new RunCancelledEvent(base, { type: "run_cancelled", reason }));
     } else if (status === "failed" && error) {
-      emit(new RunFailedEvent(base, { type: "run_failed", error: { name: error.name, message: error.message } }));
+      emit(new RunFailedEvent(base, { type: "run_failed", error: toErrorSummary(error) }));
     }
     this.finish();
     return {

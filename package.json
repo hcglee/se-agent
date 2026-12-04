@@ -46,7 +46,7 @@
     "typecheck": "tsc --noEmit",
     "check:deps": "node scripts/check-deps.mjs",
     "build": "tsc -p tsconfig.build.json",
-    "prepare": "npm run build",
+    "prepare": "node scripts/prepare.js",
     "prepublishOnly": "npm run build && npm run check:deps",
     "demo:01": "tsx examples/01-chat-stream.ts",
     "demo:02": "tsx examples/02-react-loop.ts",

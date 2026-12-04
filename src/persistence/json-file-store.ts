@@ -11,7 +11,11 @@
  * 进程内锁串行化（读→改→写不能交错，否则丢更新）。
  *
  * 注意：原子写只保证单文件完整性；跨进程对同一会话并发写不做合并，一个存储
- * 目录建议只被一个进程使用。
+ * 目录建议只被一个进程使用。save 的 messages 是整体替换语义（配合 BufferMemory
+ * 的"load → 增量 → 整体落盘"，跨实例/跨进程并发写同一会话会 last-writer-wins，
+ * 需要更强保证请实现 SessionStore 接入 SQLite/CAS 存储）。本实现按"一个会话一个
+ * JSON 文件"整文件读写——长会话高频写有读改写放大，run 记录用 maxRuns 控制膨胀，
+ * 更高吞吐场景建议自实现 SessionStore。
  */
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,7 +26,13 @@ export class JsonFileStore implements SessionStore {
   /** 同会话串行锁（保存 / 删 run 都是读改写，需排队） */
   private locks = new Map<string, Promise<void>>();
 
-  constructor(private dir: string) {}
+  /**
+   * @param dir 会话文件目录
+   * @param options.maxRuns 每会话 run 记录保留上限（缺省保留全部）：超出时删除最旧的
+   *   已终态 run（paused 永不删——挂起恢复依赖）。run 快照含完整 messages，长会话高频
+   *   使用建议配置（如 50）控制文件膨胀。
+   */
+  constructor(private dir: string, private options: { maxRuns?: number } = {}) {}
 
   async save(patch: Parameters<SessionStore["save"]>[0]): Promise<void> {
     await this.withLock(patch.sessionId, async () => {
@@ -35,9 +45,23 @@ export class JsonFileStore implements SessionStore {
         };
       if (patch.messages !== undefined) session.messages = patch.messages;
       if (patch.runs) session.runs = { ...session.runs, ...patch.runs };
+      if (this.options.maxRuns !== undefined) this.applyRunRetention(session);
       session.updatedAt = patch.updatedAt ?? new Date().toISOString();
       await this.writeSession(session);
     });
+  }
+
+  /** runs 保留策略：超出上限删最旧的已终态 run（paused 保留——挂起恢复依赖） */
+  private applyRunRetention(session: PersistedSession): void {
+    const max = this.options.maxRuns!;
+    const entries = Object.entries(session.runs);
+    const overflow = entries.length - max;
+    if (overflow <= 0) return;
+    const droppable = entries
+      .filter(([, r]) => r.status !== "paused")
+      .sort((a, b) => (a[1].updatedAt ?? "").localeCompare(b[1].updatedAt ?? ""))
+      .slice(0, overflow);
+    for (const [id] of droppable) delete session.runs[id];
   }
 
   async load(sessionId: string): Promise<PersistedSession | null> {

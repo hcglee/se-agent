@@ -21,7 +21,7 @@
  * （可观测）。防环：子 run depth = 父 depth + 1，循环声明（A↔B 互为上下级）会触达
  * 上层委派工具的 maxDepth 防护，不会无限递归。
  */
-import { SEError } from "../core/errors.js";
+import { SEError, toErrorSummary } from "../core/errors.js";
 import { textContentOf } from "../core/types/content.js";
 import type { ContentPart } from "../core/types/content.js";
 import type { ChatMessage } from "../core/types/llm.js";
@@ -336,7 +336,7 @@ class OrgRunImpl implements OrgRun {
     } catch (e) {
       const err = e instanceof Error ? e : new SEError(String(e));
       if (signal.aborted) return this.settle(base, emit, "cancelled", usage, steps);
-      emit(new RunFailedEvent(base, { type: "run_failed", error: { name: err.name, message: err.message } }));
+      emit(new RunFailedEvent(base, { type: "run_failed", error: toErrorSummary(err) }));
       return this.done("failed", undefined, usage, steps, err);
     }
   }

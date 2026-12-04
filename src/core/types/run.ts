@@ -163,6 +163,20 @@ export interface AgentConfig {
    * 结果（省一轮 task_wait 查询），超过才真正转后台——"可后台"而非"必后台"。
    */
   backgroundThresholdMs?: number;
+  /**
+   * 事件队列缓冲上限（默认 2000）：`for await` 不消费事件时 Runner 会缓冲全部事件直到
+   * run 结束——长时间流式任务（只 await run 取结果）内存会随 token 数增长。达到上限后
+   * 丢弃缓冲中**最旧的 text_delta**（对不消费事件的调用方无损失），终态/工具/LLM 事件
+   * 永不丢弃（无可丢弃的 text_delta 时允许暂时超限，保证完整性优先）。设 0 = 无界（旧默认）。
+   */
+  maxBuffered?: number;
+  /**
+   * 同一会话串行排队（默认 false）：true 时同一 sessionId 的 run 按发起顺序逐个执行
+   * （前一个终态且收尾完成后才启动下一个）——桌面端"用户快速连发两条消息"不会再产生
+   * 两个并发 run 竞写同一会话历史。跨进程并发仍需应用层约束（一个存储目录只被一个
+   * 进程写入；SessionStore.save 的 messages 是整体替换语义）。
+   */
+  serializeSameSession?: boolean;
 }
 
 export interface RunOptions {
@@ -209,11 +223,20 @@ export interface AgentRunResult {
   runId: string;
   status: RunStatus;
   output?: string;
+  /** failed/cancelled 时：中断前已生成的正文（最后一条 assistant 消息文本），UI 可展示半成品 */
+  partialOutput?: string;
   /** 传入 RunOptions.schema 时：从虚拟工具调用中解析出的结构化结果 */
   structuredOutput?: unknown;
   error?: Error;
   steps: number;
   usage?: TokenUsage;
+  /**
+   * 非致命告警（区分"回答完成"与"持久化完成"）：memory.append 失败、会话/运行记录
+   * 落盘失败等——run 状态仍是成功，但调用方应把告警透传给应用（提示用户检查磁盘等）。
+   * 与 persistence_warning / memory_warning 自定义事件内容一致，这里保证 await run 的
+   * 后端调用方能稳定拿到（事件可能没被订阅）。
+   */
+  warnings?: string[];
 }
 
 /**

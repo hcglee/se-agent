@@ -247,6 +247,32 @@ run_started(input)
 - `onMaxSteps: "force_answer"` 的收尾请求是一次"裸调用"：只发 `llm_response` →
   `run_completed`，不发 `llm_request` 与 `step_*`（第 7.2 节）
 
+### 5.1 三个时刻的时序契约（后端必读）
+
+**"终态事件"、“事件流结束”、"await run 完成"不是同一时刻**，依次错开：
+
+| 时刻 | 发生什么 | 之后可以安全做什么 |
+|---|---|---|
+| ① 终态事件（run_completed 等） | Runner 主循环刚结束 | 前端可渲染最终结果；**不可**立刻启动同 session 下一轮 |
+| ② 事件流关闭（for await 退出） | Runner 主循环的 finally 清理完毕 | 同上 |
+| ③ `await run` resolve | **中间件收尾完成**（memory.append 已落账、structuredOutput 已 patch 进结果） | 可安全启动同 session 下一轮（历史已完整） |
+
+记忆等收尾型中间件跑在 ③ 之前：若在 ①/② 就启动下一轮，下一轮 load 历史时上一轮的
+`memory.append` 可能还没执行——上一轮内容"看起来完成却不在历史里"。**后端以
+`await run` 为准**（消费不到结果时以 ③ 等价的 `run.settled` Promise 为准）。
+
+另外两个与收尾相关的字段/机制：
+
+- **`AgentRunResult.warnings`**：非致命告警（memory.append 失败、持久化失败——run 状态
+  仍是成功，但会话没有保存/落账）。同名自定义事件（`memory_warning` /
+  `persistence_warning`）走事件流，`await run` 的 `warnings` 字段保证调用方稳定拿到
+  （不依赖事件是否被订阅）。**应用应把 warnings 透传给用户**（如提示检查磁盘）。
+- **`AgentRunResult.partialOutput`**（failed/cancelled 时）：中断前已生成的最后一条
+  assistant 正文——UI 可展示半成品，不必自行从 delta 事件累积。
+- **缓冲上限 `maxBuffered`**（默认 2000）：只 `await run` 不消费事件流时，Runner 会缓冲
+  全部事件直到 run 结束；达到上限后自动丢弃缓冲中**最旧的 text_delta**（终态/工具/LLM
+  事件永不丢），长任务内存不再随 token 数无限增长。设 0 = 无界。
+
 ## 6. 流式机制
 
 ### 6.1 流式开关与降级

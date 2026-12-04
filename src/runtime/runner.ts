@@ -5,7 +5,7 @@
  * - Middleware 分阶段洋葱链：onLLMCall 包裹每次 LLM 调用，onActing 包裹每轮工具执行
  * - abort 立即取消 / interrupt 优雅暂停 / inject 随时插话（下一轮 LLM 立即可见）
  */
-import { CancelledError, MaxStepsError, PauseSignal, SEError, isAbortLike } from "../core/errors.js";
+import { CancelledError, MaxStepsError, PauseSignal, SEError, isAbortLike, toErrorSummary } from "../core/errors.js";
 import { textContentOf } from "../core/types/content.js";
 import type { ContentPart } from "../core/types/content.js";
 import type {
@@ -62,6 +62,8 @@ export interface RunnerDeps {
   onPauseSnapshot?: (snapshot: SuspendedSnapshot) => void;
   /** 心跳间隔（秒），0 关闭；RunOptions.heartbeatOverride 优先 */
   heartbeatInterval: number;
+  /** 事件缓冲上限（默认 2000，0 = 无界）：不消费事件流时长任务内存不再随 token 无限增长 */
+  maxBuffered: number;
 }
 
 /**
@@ -120,11 +122,20 @@ export interface EngineInit {
       };
   /** 单次覆盖心跳间隔（秒；0 关闭） */
   heartbeatOverride?: number;
+  /**
+   * 启动闸门（同会话串行排队用）：Promise settle 后才 boot（前一个同会话 run 终态并
+   * 收尾后才开始本轮）。排队期间 abort 已生效——boot 先检查 aborted 直接按取消收场。
+   */
+  startGate?: Promise<unknown>;
 }
 
 export class RunEngine {
   readonly runId: string;
   private promise: Promise<AgentRunResult>;
+  /** run 终态 Promise（含中间件收尾完成）：同会话串行排队把它作为下一 run 的启动闸门 */
+  get settled(): Promise<AgentRunResult> {
+    return this.promise;
+  }
   private state: AgentState;
   private ctx: RunContext;
   private sctx: StrategyContext;
@@ -160,6 +171,11 @@ export class RunEngine {
   };
   /** 恢复重放时旧挂起落盘记录是否已消费（成功删除后置位，失败则下次落盘重试） */
   private consumedOldSnapshot = false;
+  /** 非致命告警（persist/memory 失败等）；随 AgentRunResult.warnings 透出（run 状态不受影响） */
+  private warnings: string[] = [];
+  /** 事件缓冲上限（0 = 无界）：超限丢弃缓冲中最旧的 text_delta */
+  private maxBuffered: number;
+  private bufferWarned = false;
 
   constructor(
     private deps: RunnerDeps,
@@ -208,7 +224,14 @@ export class RunEngine {
       this.abortListener = () => init.controller.abort(ext.reason);
       ext.addEventListener("abort", this.abortListener, { once: true });
     }
-    this.promise = this.boot();
+    this.maxBuffered = deps.maxBuffered;
+    // startGate（同会话排队）：闸门 settle 后才 boot；gate 不应 reject，双保险仍走 boot
+    this.promise = Promise.resolve(init.startGate)
+      .then(
+        () => this.boot(),
+        () => this.boot(),
+      )
+      .then((r) => this.withWarnings(r));
   }
 
   /**
@@ -216,6 +239,12 @@ export class RunEngine {
    * 派生字段），加载失败则事件流立即结束、await 句柄时抛出原始错误；随后进入主流程。
    */
   private async boot(): Promise<AgentRunResult> {
+    // 排队期间被 abort（同会话串行排队/外部取消）：不进主循环，直接按取消收场
+    if (this.init.controller.signal.aborted) {
+      this.detachExternalSignal();
+      this.closeQueue();
+      throw new CancelledError(this.abortReason());
+    }
     const loadForm = this.init.resume && "load" in this.init.resume ? this.init.resume : undefined;
     if (loadForm) {
       let snap: SuspendedSnapshot;
@@ -295,7 +324,7 @@ export class RunEngine {
 
   /** onRun 阶段洋葱链：包裹整次 run（含错误传播） */
   private async runWithMiddleware(): Promise<AgentRunResult> {
-    const scope: RunScope = { run: this.ctx, input: this.init.input };
+    const scope: RunScope = { run: this.ctx, input: this.init.input, warnings: this.warnings };
     const dispatch = (i: number) => async (patch?: { result?: AgentRunResult }): Promise<void> => {
       if (patch?.result) scope.result = patch.result;
       if (i >= this.runMiddlewares.length) {
@@ -327,7 +356,32 @@ export class RunEngine {
     // run 已结束（如后台任务晚于 run 完成）时不再入队，避免缓冲无限增长
     if (this.closed) return;
     if (this.waiters.length) this.waiters.shift()!({ value: full, done: false });
-    else this.buffered.push(full);
+    else {
+      if (this.maxBuffered > 0 && this.buffered.length >= this.maxBuffered) this.dropOldestTextDelta();
+      this.buffered.push(full);
+    }
+  }
+
+  /**
+   * 缓冲超限：丢弃最旧的 text_delta（对不消费事件流的调用方无损失——最终正文在
+   * run_completed/output 里）。终态/工具/LLM 事件永不丢弃；无可丢弃的增量时允许
+   * 暂时超限（完整性优先）。只 warn 一次防日志风暴。
+   */
+  private dropOldestTextDelta(): void {
+    const i = this.buffered.findIndex((e) => e.type === "text_delta");
+    if (i < 0) return;
+    this.buffered.splice(i, 1);
+    if (!this.bufferWarned) {
+      this.bufferWarned = true;
+      this.deps.logger.warn(
+        "事件缓冲达到上限（maxBuffered），已开始丢弃最旧的 text_delta；如需完整增量请消费事件流或调大 maxBuffered",
+      );
+    }
+  }
+
+  /** await run 收尾：并入全程收集的非致命告警（持久化/记忆失败等） */
+  private withWarnings(r: AgentRunResult): AgentRunResult {
+    return this.warnings.length ? { ...r, warnings: [...this.warnings] } : r;
   }
 
   private nextEvent(): Promise<IteratorResult<SEEvent>> {
@@ -767,12 +821,14 @@ export class RunEngine {
   }
 
   private async failOrCancel(e: unknown): Promise<AgentRunResult> {
+    const partial = this.lastAssistantText();
     if (e instanceof CancelledError || this.ctx.signal.aborted) {
       this.state.status = "cancelled";
       const result: AgentRunResult = {
         runId: this.runId,
         status: "cancelled",
         steps: this.state.step,
+        ...(partial ? { partialOutput: partial } : {}),
         ...(e instanceof Error ? { error: e } : {}),
       };
       this.lastResult = result;
@@ -788,10 +844,12 @@ export class RunEngine {
       status: this.state.status,
       error,
       steps: this.state.step,
+      ...(partial ? { partialOutput: partial } : {}),
     };
     this.lastResult = result;
     await this.persist();
-    this.emit({ type: "run_failed", error: { name: error.name, message: error.message } });
+    // 可序列化错误摘要：保留 ProtocolError 的 status/body，按状态码启发 retryable
+    this.emit({ type: "run_failed", error: toErrorSummary(error) });
     return result;
   }
 
@@ -826,8 +884,24 @@ export class RunEngine {
         this.consumedOldSnapshot = true;
       }
     } catch (e) {
+      // 降级但必须可观测：warn 日志 + persistence_warning 自定义事件 + AgentRunResult.warnings
+      const warning = `持久化失败（运行不受影响，但会话/运行记录未保存）: ${String(e)}`;
+      this.warnings.push(warning);
+      this.emit({ type: "custom", name: "persistence_warning", payload: { phase: "persist", error: String(e) } });
       this.deps.logger.warn("持久化失败（不影响运行）", { error: String(e) });
     }
+  }
+
+  /** failed/cancelled 时已生成的正文：最后一条 assistant 消息文本（无则缺省） */
+  private lastAssistantText(): string | undefined {
+    for (let i = this.state.messages.length - 1; i >= 0; i--) {
+      const m = this.state.messages[i];
+      if (m.role === "assistant") {
+        const text = textContentOf(m.content);
+        return text || undefined;
+      }
+    }
+    return undefined;
   }
 
   /** 可序列化 init 子集（跨进程恢复重建 EngineInit 用；context/vars 按 RunOptions 契约不落盘） */
