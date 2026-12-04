@@ -35,9 +35,11 @@ export function createMemoryMiddleware(memory: Memory): AgentMiddleware {
           } catch (e) {
             // 记忆落账失败：run 不失败（错误不中断循环），但必须可观测——
             // memory_warning 类型化事件 + scope.warnings（随 AgentRunResult.warnings 透出）
-            scope.warnings.push(
-              `memory.append 失败（本轮对话未进入历史，下轮可能丢失上下文）: ${String(e)}`,
-            );
+            scope.warnings.push({
+              kind: "memory",
+              message: "memory.append 失败（本轮对话未进入历史，下轮可能丢失上下文）",
+              error: String(e),
+            });
             scope.run.emit({ type: "memory_warning", phase: "append", error: String(e) });
             scope.run.logger.warn("memory.append 失败", { error: String(e) });
           }

@@ -17,6 +17,8 @@ export interface SEEventBase {
   parentRunId?: string;
   agentName: string;
   sessionId: string;
+  /** run 内单调递增序号（Runner 填充，从 1 开始）：配合 run.from(seq) 断点重放 */
+  seq?: number;
 }
 
 /** 事件基类：只承载基座字段与 type 名，具体业务字段在子类上 */
@@ -26,6 +28,8 @@ export class SEEvent {
   declare readonly parentRunId?: string;
   declare readonly agentName: string;
   declare readonly sessionId: string;
+  /** run 内单调递增序号（Runner 在 emit 边界填充，从 1 开始）：配合 run.from(seq) 断点重放 */
+  declare seq?: number;
   /** 事件名（序列化/日志/跨语言消费用），与子类一一对应 */
   readonly type: string;
 
@@ -96,6 +100,13 @@ export interface ErrorSummary {
 }
 export interface RunFailedSeed { type: "run_failed"; error: ErrorSummary }
 export interface RunCancelledSeed { type: "run_cancelled"; reason?: string }
+/**
+ * 最终答案确定：ReAct 的流式 delta 无法预知"本轮是否最终答案"（取决于模型本轮是否
+ * 调用工具），因此本事件在最终响应完成时发出，携带完整最终文本——UI 收到后把此前
+ * 最后一段连续 text_delta 归位为"最终答案"展示（此前它们应先按中间过程渲染）。
+ * 结构化输出 / force_answer 等一切正常完成路径都会发出。
+ */
+export interface FinalAnswerSeed { type: "final_answer"; output: string; steps: number }
 export interface MemoryCompactedSeed { type: "memory_compacted"; before: number; after: number; removed: number; summarized: boolean }
 export interface MemoryWarningSeed { type: "memory_warning"; phase: "append"; error: string }
 export interface PersistenceWarningSeed { type: "persistence_warning"; phase: "persist"; error: string }
@@ -123,6 +134,7 @@ export type SeedEvent =
   | RunCompletedSeed
   | RunFailedSeed
   | RunCancelledSeed
+  | FinalAnswerSeed
   | MemoryCompactedSeed
   | MemoryWarningSeed
   | PersistenceWarningSeed
@@ -417,6 +429,17 @@ export class PersistenceWarningEvent extends SEEvent {
   }
 }
 
+export class FinalAnswerEvent extends SEEvent {
+  declare readonly type: "final_answer";
+  readonly output: string;
+  readonly steps: number;
+  constructor(base: SEEventBase, seed: FinalAnswerSeed) {
+    super(base, seed.type);
+    this.output = seed.output;
+    this.steps = seed.steps;
+  }
+}
+
 /** 唯一逃生舱：工具/策略自定义事件 */
 export class SECustomEvent extends SEEvent {
   declare readonly type: "custom";
@@ -453,6 +476,7 @@ export function toEvent(base: SEEventBase, seed: SeedEvent): SEEvent {
     case "run_completed": return new RunCompletedEvent(base, seed);
     case "run_failed": return new RunFailedEvent(base, seed);
     case "run_cancelled": return new RunCancelledEvent(base, seed);
+    case "final_answer": return new FinalAnswerEvent(base, seed);
     case "memory_compacted": return new MemoryCompactedEvent(base, seed);
     case "memory_warning": return new MemoryWarningEvent(base, seed);
     case "persistence_warning": return new PersistenceWarningEvent(base, seed);

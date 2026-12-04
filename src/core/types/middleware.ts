@@ -10,7 +10,7 @@
 import type { LLMRequest, LLMResponse, ToolCall } from "./llm.js";
 import type { ChatMessage } from "./llm.js";
 import type { Tool, ToolResult } from "./tool.js";
-import type { AgentRunResult, RunContext, RunInput } from "./run.js";
+import type { AgentRunResult, RunContext, RunInput, RunWarning } from "./run.js";
 
 // ---------- 阶段零：整次 run ----------
 
@@ -23,7 +23,7 @@ export interface RunScope {
   /** next() 之后由内核填充：本次 run 新增的消息增量（记忆落账等收尾用） */
   messages?: ChatMessage[];
   /** 非致命告警收集（内核创建；收尾中间件如 memory.append 失败时 push，随 AgentRunResult.warnings 透出） */
-  warnings: string[];
+  warnings: RunWarning[];
   /** 由 middleware 自行记录；错误沿链向外传播 */
   error?: unknown;
 }

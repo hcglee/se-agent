@@ -179,6 +179,13 @@ export interface AgentConfig {
    * 进程写入；SessionStore.save 的 messages 是整体替换语义）。
    */
   serializeSameSession?: boolean;
+  /**
+   * 事件溢出落盘目录（默认 os.tmpdir()/se-agent-events）：事件缓冲达到 maxBuffered 后，
+   * 最旧事件自动追加到该目录下的 NDJSON 文件（每 run 一个）——事件零丢弃，消费侧可用
+   * run.from(seq) 从任意序号重放（内存没有的 seq 去磁盘读）。显式传 null 关闭落盘，
+   * 超限退化为丢弃缓冲中最旧的 text_delta（终态/工具/LLM 事件仍永不丢）。
+   */
+  eventSpillDir?: string | null;
 }
 
 export interface RunOptions {
@@ -221,6 +228,19 @@ export interface RunOptions {
   schema?: JsonSchemaObject;
 }
 
+/**
+ * 非致命告警（结构化，按 kind 过滤而非解析文案）：随 AgentRunResult.warnings 透出，
+ * 与 memory_warning / persistence_warning 类型化事件一一对应。
+ */
+export interface RunWarning {
+  /** 告警类别：memory = 记忆落账失败；persistence = 会话/运行记录落盘失败 */
+  kind: "memory" | "persistence";
+  /** 完整告警文案（人读，可直接展示） */
+  message: string;
+  /** 底层错误（String(err)） */
+  error: string;
+}
+
 export interface AgentRunResult {
   runId: string;
   status: RunStatus;
@@ -234,11 +254,11 @@ export interface AgentRunResult {
   usage?: TokenUsage;
   /**
    * 非致命告警（区分"回答完成"与"持久化完成"）：memory.append 失败、会话/运行记录
-   * 落盘失败等——run 状态仍是成功，但调用方应把告警透传给应用（提示用户检查磁盘等）。
-   * 与 persistence_warning / memory_warning 自定义事件内容一致，这里保证 await run 的
-   * 后端调用方能稳定拿到（事件可能没被订阅）。
+   * 落盘失败等——run 状态仍是成功，但调用方应按 kind 分类透传给应用（提示用户检查
+   * 磁盘等）。与 memory_warning / persistence_warning 事件内容一致，这里保证
+   * await run 的后端调用方能稳定拿到（事件可能没被订阅）。
    */
-  warnings?: string[];
+  warnings?: RunWarning[];
 }
 
 /**
@@ -254,6 +274,12 @@ export interface AgentRun extends AsyncIterable<SEEvent>, PromiseLike<AgentRunRe
   inject(content: string | ContentPart[] | ChatMessage): void;
   /** 进程内挂起恢复：向挂起点（工具场景 id 即 callId）投递数据，ctx.suspend 的等待随即 resolve */
   resume(id: string, data: unknown): void;
+  /**
+   * 断点重放（Runner 实现的 run 才支持；异构 run 无此方法）：从指定 seq 开始消费——
+   * seq ≤ 溢出日志的从磁盘读、其后的从内存窗口读、追平后进实时流。默认 for await
+   * 从 seq=1 完整回放。事件序号见 SEEvent.seq。
+   */
+  from?(seq: number): AsyncIterable<SEEvent>;
 }
 
 /** 结构化子 Agent 类型：createAgentTool 只依赖它，避免 tools→runtime 反向依赖（Step4） */

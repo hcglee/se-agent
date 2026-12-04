@@ -19,7 +19,13 @@ import { createBackgroundTaskMiddleware } from "../middleware/background-task-mi
 import { createMemoryMiddleware } from "../middleware/memory-middleware.js";
 import type { BackgroundTaskInfo } from "./background-tasks.js";
 import { BackgroundTaskManager } from "./background-tasks.js";
-import { RunEngine, DEFAULT_HEARTBEAT_SEC, type RunnerDeps, type SuspendedSnapshot } from "./runner.js";
+import {
+  RunEngine,
+  DEFAULT_HEARTBEAT_SEC,
+  DEFAULT_EVENT_SPILL_DIR,
+  type RunnerDeps,
+  type SuspendedSnapshot,
+} from "./runner.js";
 import { ReActStrategy } from "./strategies/react-strategy.js";
 
 export class SEAgent {
@@ -68,6 +74,8 @@ export class SEAgent {
       onPauseSnapshot: (snap) => this.suspendedRuns.set(snap.init.sessionId, snap),
       heartbeatInterval: config.heartbeatInterval ?? DEFAULT_HEARTBEAT_SEC,
       maxBuffered: config.maxBuffered ?? 2000,
+      eventSpillDir:
+        config.eventSpillDir === null ? null : (config.eventSpillDir ?? DEFAULT_EVENT_SPILL_DIR),
     };
   }
 

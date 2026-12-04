@@ -5,7 +5,11 @@
  * - Middleware 分阶段洋葱链：onLLMCall 包裹每次 LLM 调用，onActing 包裹每轮工具执行
  * - abort 立即取消 / interrupt 优雅暂停 / inject 随时插话（下一轮 LLM 立即可见）
  */
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CancelledError, MaxStepsError, PauseSignal, SEError, isAbortLike, toErrorSummary } from "../core/errors.js";
+import type { RunWarning } from "../core/types/run.js";
 import { textContentOf } from "../core/types/content.js";
 import type { ContentPart } from "../core/types/content.js";
 import type {
@@ -62,9 +66,14 @@ export interface RunnerDeps {
   onPauseSnapshot?: (snapshot: SuspendedSnapshot) => void;
   /** 心跳间隔（秒），0 关闭；RunOptions.heartbeatOverride 优先 */
   heartbeatInterval: number;
-  /** 事件缓冲上限（默认 2000，0 = 无界）：不消费事件流时长任务内存不再随 token 无限增长 */
+  /** 事件缓冲上限（默认 2000，0 = 无界） */
   maxBuffered: number;
+  /** 事件溢出落盘目录（null = 不落盘，超限丢弃最旧 text_delta） */
+  eventSpillDir: string | null;
 }
+
+/** 事件溢出日志的默认目录（超限才写入；OS 临时目录随系统清理） */
+export const DEFAULT_EVENT_SPILL_DIR = join(tmpdir(), "se-agent-events");
 
 /**
  * B 路线挂起快照：Agent 级暂存（runId 记录挂起 run，恢复消费时清理落盘记录），供 resumeRun
@@ -149,7 +158,8 @@ export class RunEngine {
   private pendingInjects: ChatMessage[] = [];
   private interruptReason?: string;
   private buffered: SEEvent[] = [];
-  private waiters: Array<(r: IteratorResult<SEEvent>) => void> = [];
+  /** 停在 live 边缘的消费协程唤醒信号（emit/关闭时唤醒，nextEvent 内重新判定） */
+  private waiters: Array<() => void> = [];
   private closed = false;
   private usage: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   private lastResult?: AgentRunResult;
@@ -172,10 +182,24 @@ export class RunEngine {
   /** 恢复重放时旧挂起落盘记录是否已消费（成功删除后置位，失败则下次落盘重试） */
   private consumedOldSnapshot = false;
   /** 非致命告警（persist/memory 失败等）；随 AgentRunResult.warnings 透出（run 状态不受影响） */
-  private warnings: string[] = [];
-  /** 事件缓冲上限（0 = 无界）：超限丢弃缓冲中最旧的 text_delta */
+  private warnings: RunWarning[] = [];
+  /** 事件缓冲上限（0 = 无界） */
   private maxBuffered: number;
   private bufferWarned = false;
+  /** 事件序号计数器（run 内从 1 单调递增；emit 时填充） */
+  private seqCounter = 0;
+  /** 消费游标：下一个要交付的事件 seq（from(seq) 重置，断点重放用） */
+  private cursorSeq = 1;
+  /** 溢出日志路径（超限驱逐时惰性创建；NDJSON 每行一个完整事件） */
+  private spillPath?: string;
+  /** 已驱逐到磁盘的最大 seq（窗口持有其后的所有事件） */
+  private spilledCount = 0;
+  private spillBytes = 0;
+  private spillDirReady = false;
+  /** 溢出写入串行链（emit 是同步上下文，追加为 fire-and-forget，读侧先等写入完成） */
+  private spillWrites: Promise<void> = Promise.resolve();
+  private spillLoadedBytes = -1;
+  private spillMap = new Map<number, SEEvent>();
 
   constructor(
     private deps: RunnerDeps,
@@ -357,31 +381,124 @@ export class RunEngine {
       },
       event,
     );
+    full.seq = ++this.seqCounter;
     this.deps.eventBus?.emit(full);
     // run 已结束（如后台任务晚于 run 完成）时不再入队，避免缓冲无限增长
     if (this.closed) return;
-    if (this.waiters.length) this.waiters.shift()!({ value: full, done: false });
-    else {
-      if (this.maxBuffered > 0 && this.buffered.length >= this.maxBuffered) this.dropOldestTextDelta();
-      this.buffered.push(full);
-    }
+    // 统一路径：一律入窗（保证溢出日志是无缺口连续前缀、窗口持有其后全部事件），
+    // 再唤醒停在 live 边缘的消费协程重新取事件
+    if (this.maxBuffered > 0 && this.buffered.length >= this.maxBuffered) this.evictOldest();
+    this.buffered.push(full);
+    const wake = this.waiters.shift();
+    if (wake) wake();
   }
 
   /**
-   * 缓冲超限：丢弃最旧的 text_delta（对不消费事件流的调用方无损失——最终正文在
-   * run_completed/output 里）。终态/工具/LLM 事件永不丢弃；无可丢弃的增量时允许
-   * 暂时超限（完整性优先）。只 warn 一次防日志风暴。
+   * 缓冲超限：驱逐最旧事件。配置了溢出目录 → 追加 NDJSON 落盘（零丢弃，消费侧
+   * run.from(seq) 可从磁盘重放）；未配置 → 丢弃最旧 text_delta（对不消费事件流的
+   * 调用方无损失——最终正文在 run_completed/output 里；终态/工具/LLM 事件永不丢，
+   * 无可丢时允许暂时超限，完整性优先）。
    */
-  private dropOldestTextDelta(): void {
+  private evictOldest(): void {
+    if (this.deps.eventSpillDir) {
+      this.appendToSpill(this.buffered.shift()!);
+      return;
+    }
     const i = this.buffered.findIndex((e) => e.type === "text_delta");
     if (i < 0) return;
     this.buffered.splice(i, 1);
     if (!this.bufferWarned) {
       this.bufferWarned = true;
       this.deps.logger.warn(
-        "事件缓冲达到上限（maxBuffered），已开始丢弃最旧的 text_delta；如需完整增量请消费事件流或调大 maxBuffered",
+        "事件缓冲达到上限且未配置溢出目录（eventSpillDir），已开始丢弃最旧的 text_delta；建议配置溢出目录（零丢弃 + 断点重放）或调大 maxBuffered",
       );
     }
+  }
+
+  /**
+   * 追加事件到溢出日志（NDJSON，每行一个）。离开窗口的事件（驱逐/被消费/run 收尾
+   * 刷盘）都经这里落盘——保证磁盘日志是无缺口连续前缀，spilledCount 恒为文件已覆盖
+   * 的最大 seq。fire-and-forget（emit/nextEvent 是同步上下文），读侧先等写入链完成。
+   */
+  private appendToSpill(ev: SEEvent): void {
+    if (!this.deps.eventSpillDir) return;
+    if (ev.seq === undefined || ev.seq <= this.spilledCount) return; // 已落盘
+    const line = JSON.stringify(ev) + "\n";
+    this.spillBytes += Buffer.byteLength(line);
+    this.spilledCount = ev.seq;
+    if (!this.spillPath) this.spillPath = join(this.deps.eventSpillDir, `${this.runId}.ndjson`);
+    const path = this.spillPath;
+    this.spillWrites = this.spillWrites
+      .then(async () => {
+        if (!this.spillDirReady) {
+          await mkdir(this.deps.eventSpillDir!, { recursive: true });
+          this.spillDirReady = true;
+        }
+        await appendFile(path, line, { flag: "a" });
+      })
+      .catch((e) => this.deps.logger.warn("事件溢出落盘失败", { error: String(e) }));
+  }
+
+  /** 读溢出日志中的指定 seq（整文件解析缓存；文件增长时重载） */
+  private async readSpilled(seq: number): Promise<SEEvent> {
+    // 快照本次等待覆盖的写入量：parse 期间的新驱逐会推进 spillBytes，
+    // 用旧快照对比才能触发下次重载（否则缓存看似新鲜实则缺行）
+    const snapshot = this.spillBytes;
+    await this.spillWrites;
+    if (this.spillLoadedBytes !== snapshot) {
+      const raw = await readFile(this.spillPath!, "utf8");
+      const map = new Map<number, SEEvent>();
+      for (const line of raw.split("\n")) {
+        if (!line.trim()) continue;
+        try {
+          const ev = JSON.parse(line) as SEEvent;
+          if (ev.seq !== undefined) map.set(ev.seq, ev);
+        } catch {
+          // 半行损坏跳过（写入原子性由逐行追加保证，极端断电窗口内可容忍）
+        }
+      }
+      this.spillMap = map;
+      this.spillLoadedBytes = snapshot;
+    }
+    const hit = this.spillMap.get(seq);
+    if (!hit) throw new SEError(`事件溢出日志缺少 seq=${seq}（${this.spillPath}）`);
+    return this.reviveEvent(hit);
+  }
+
+  /**
+   * 磁盘日志里的事件是 JSON 序列化的普通对象——直接交付会让消费侧 instanceof 判别
+   * 全部失效（终态事件恰好在收尾时刷盘，全部走磁盘）。读回时按基座/种子拆分，经
+   * toEvent 复原为真正的类实例。
+   */
+  private reviveEvent(raw: SEEvent): SEEvent {
+    const { ts, runId, parentRunId, agentName, sessionId, seq, type, ...seed } = raw as SEEvent & { type: string };
+    const revived = toEvent(
+      {
+        ts,
+        runId,
+        ...(parentRunId !== undefined ? { parentRunId } : {}),
+        agentName,
+        sessionId,
+      },
+      { ...seed, type } as SeedEvent,
+    );
+    revived.seq = seq;
+    return revived;
+  }
+
+  /**
+   * 断点重放：从指定 seq 开始消费。事件来源三级——溢出磁盘日志（seq ≤ spilledCount）、
+   * 内存窗口（其后的缓冲）、实时流（游标追平后进入等待）。SSE 断线重连等场景用
+   * 上次收到的最大 seq 调 from() 即可无缝续传；不调用则默认从 seq=1 完整回放。
+   */
+  from(seq: number): AsyncIterable<SEEvent> {
+    this.cursorSeq = Math.max(1, seq);
+    const engine = this;
+    return {
+      [Symbol.asyncIterator]() {
+        return { next: () => engine.nextEvent() };
+      },
+    };
   }
 
   /** await run 收尾：并入全程收集的非致命告警（持久化/记忆失败等） */
@@ -389,10 +506,30 @@ export class RunEngine {
     return this.warnings.length ? { ...r, warnings: [...this.warnings] } : r;
   }
 
-  private nextEvent(): Promise<IteratorResult<SEEvent>> {
-    if (this.buffered.length) return Promise.resolve({ value: this.buffered.shift()!, done: false });
-    if (this.closed) return Promise.resolve({ value: undefined as never, done: true });
-    return new Promise((resolve) => this.waiters.push(resolve));
+  /** 游标驱动的交付：磁盘日志 → 内存窗口 → 实时等待，逐级回退 */
+  private async nextEvent(): Promise<IteratorResult<SEEvent>> {
+    for (;;) {
+      // 1) 落盘区（seq ≤ spilledCount）：从溢出日志读
+      if (this.spillPath && this.cursorSeq <= this.spilledCount) {
+        const ev = await this.readSpilled(this.cursorSeq);
+        this.cursorSeq++;
+        return { value: ev, done: false };
+      }
+      // 2) 内存窗口：交付第一条 seq ≥ 游标的事件（非落盘模式可能有丢 delta 的缺口）
+      const idx = this.buffered.findIndex((e) => (e.seq ?? 0) >= this.cursorSeq);
+      if (idx >= 0) {
+        const leaving = this.buffered.splice(0, idx + 1);
+        // 被消费的事件同步落盘（若未写过）：磁盘日志保持覆盖到当前交付位置，from() 之后可重放
+        for (const e of leaving) this.appendToSpill(e);
+        const ev = leaving[leaving.length - 1];
+        this.cursorSeq = (ev.seq ?? this.cursorSeq) + 1;
+        return { value: ev, done: false };
+      }
+      // 3) 已关闭且没有更多 → 流结束
+      if (this.closed && this.cursorSeq > this.seqCounter) return { value: undefined as never, done: true };
+      // 4) 游标已追平实时边缘：等待下一次 emit/关闭唤醒后重新取事件
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
   }
 
   // ---------- 心跳：通道静默期保活（长任务执行/挂起等待/慢响应） ----------
@@ -419,7 +556,10 @@ export class RunEngine {
 
   private closeQueue(): void {
     this.closed = true;
-    while (this.waiters.length) this.waiters.shift()!({ value: undefined as never, done: true });
+    // 窗口残余刷盘：保证磁盘日志覆盖到 seqCounter（之后 run.from() 全程可重放）
+    if (this.deps.eventSpillDir) for (const e of this.buffered.splice(0)) this.appendToSpill(e);
+    // 唤醒所有停在 live 边缘的消费协程：重新走 nextEvent 判定（游标已追平且 closed → done）
+    while (this.waiters.length) this.waiters.shift()!();
   }
 
   toAgentRun(): AgentRun {
@@ -438,6 +578,7 @@ export class RunEngine {
         );
       },
       resume: (id, data) => engine.resumeSuspend(id, data),
+      from: (seq) => engine.from(seq),
       [Symbol.asyncIterator]() {
         return { next: () => engine.nextEvent() };
       },
@@ -803,6 +944,9 @@ export class RunEngine {
     };
     this.lastResult = result;
     await this.persist();
+    // 最终答案确定（流式 delta 无法预知本轮是否最终答案——取决于模型是否调用工具；
+    // UI 收到后把此前最后一段连续 text_delta 归位为最终答案展示）
+    this.emit({ type: "final_answer", output, steps: this.state.step });
     this.emit({
       type: "run_completed",
       output,
@@ -891,7 +1035,11 @@ export class RunEngine {
     } catch (e) {
       // 降级但必须可观测：warn 日志 + persistence_warning 类型化事件 + AgentRunResult.warnings
       const errorText = String(e);
-      this.warnings.push(`持久化失败（运行不受影响，但会话/运行记录未保存）: ${errorText}`);
+      this.warnings.push({
+        kind: "persistence",
+        message: "持久化失败（运行不受影响，但会话/运行记录未保存）",
+        error: errorText,
+      });
       this.emit({ type: "persistence_warning", phase: "persist", error: errorText });
       this.deps.logger.warn("持久化失败（不影响运行）", { error: errorText });
     }
