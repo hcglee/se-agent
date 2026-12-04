@@ -16,7 +16,7 @@ Chat Completions 服务商。
 | 能力 | 一句话 |
 |---|---|
 | 协议自研 | LLM 线上协议（SSE 解析器 / 线上协议映射）全手写；内核零依赖，适配器唯一入口 |
-| 一切皆事件 | 20 类事件 + EventBus 汇聚成委派树；`await run` 取结果 / `for await` 观测互不干扰；可序列化错误摘要（status/retryable）、非致命告警 `warnings`、中断半成品 `partialOutput`、缓冲上限 `maxBuffered`（长任务内存有界） |
+| 一切皆事件 | 23 类事件（消费侧 `instanceof` 判别、字段强类型）+ EventBus 汇聚成委派树；`await run` 取结果 / `for await` 观测互不干扰；可序列化错误摘要（status/retryable）、非致命告警 `warnings`、中断半成品 `partialOutput`、缓冲上限 `maxBuffered`（长任务内存有界） |
 | 工具系统 | zod 声明（`createTool`，装饰器风格 `@tool` + `collectTools`）、并行执行、权限管控、审批挂起恢复（LangGraph interrupt 语义）、后台任务、**流式工具**（`execute` 返回 AsyncGenerator → 逐块 `tool_result_delta`） |
 | 运行中控制 | abort / interrupt / inject（随时插话）/ resume（任意点挂起原语）/ 心跳保活 |
 | 会话持久化 | `JsonFileStore` patch 合并 + 原子写 + runs 保留策略（`maxRuns`）；挂起快照跨进程恢复（进程重启接续）；同会话串行排队（`serializeSameSession`） |

@@ -13,7 +13,7 @@ import type { Memory } from "./memory.js";
 import type { Skill } from "./skill.js";
 import type { AgentMiddleware } from "./middleware.js";
 import type { EventBus, Logger } from "./observability.js";
-import type { SEEvent } from "./events.js";
+import type { SEEvent, SeedEvent } from "./events.js";
 import type { PendingApproval, SessionStore } from "./storage.js";
 
 export type RunStatus = "running" | "paused" | "completed" | "failed" | "cancelled" | "max_steps";
@@ -40,7 +40,9 @@ export interface RunContext {
   vars?: Record<string, string>;
   /** 本次 run 的结构化上下文（只读控制面，不进对话栈）：工具/中间件/strategy 经 run.context 读取 */
   context?: Record<string, unknown>;
-  /** 全局事件通道：发送 custom 业务事件进主通道与 EventBus（内核系统事件不可伪造） */
+  /** 全局事件通道：发送 SeedEvent（类型化事件，消费侧 instanceof 判别）或
+   *  (name, payload) custom 业务事件进主通道与 EventBus（内核系统事件不可伪造） */
+  emit(event: SeedEvent): void;
   emit(name: string, payload?: unknown): void;
   /**
    * 本次 run 是否为挂起恢复重放（agent.resumeRun）：恢复 run 的 state 已含历史消息，

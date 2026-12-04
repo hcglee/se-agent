@@ -96,6 +96,9 @@ export interface ErrorSummary {
 }
 export interface RunFailedSeed { type: "run_failed"; error: ErrorSummary }
 export interface RunCancelledSeed { type: "run_cancelled"; reason?: string }
+export interface MemoryCompactedSeed { type: "memory_compacted"; before: number; after: number; removed: number; summarized: boolean }
+export interface MemoryWarningSeed { type: "memory_warning"; phase: "append"; error: string }
+export interface PersistenceWarningSeed { type: "persistence_warning"; phase: "persist"; error: string }
 /** 唯一逃生舱：为工具/策略开新事件之前，先考虑新增子类 */
 export interface SECustomSeed { type: "custom"; name: string; payload: unknown }
 
@@ -120,6 +123,9 @@ export type SeedEvent =
   | RunCompletedSeed
   | RunFailedSeed
   | RunCancelledSeed
+  | MemoryCompactedSeed
+  | MemoryWarningSeed
+  | PersistenceWarningSeed
   | SECustomSeed;
 
 // ---------- 具体事件类（消费侧 instanceof 判别） ----------
@@ -343,6 +349,74 @@ export class RunCancelledEvent extends SEEvent {
   }
 }
 
+/** 记忆压缩完成：UI 据此提示"较早对话已压缩"，消除"界面看得见、模型看不见"的落差 */
+export interface MemoryCompactedSeed {
+  type: "memory_compacted";
+  /** 压缩前消息条数 */
+  before: number;
+  /** 压缩后消息条数（含摘要消息，若有） */
+  after: number;
+  /** 被移除的条数（before - after，不含摘要置换） */
+  removed: number;
+  /** 本次压缩是否生成了摘要（strategy:"summarize" 且成功时为 true） */
+  summarized: boolean;
+}
+
+/** 记忆落账失败（非致命）：run 仍成功，但本轮对话未进入历史 */
+export interface MemoryWarningSeed {
+  type: "memory_warning";
+  /** 失败阶段（当前仅 append） */
+  phase: "append";
+  /** 错误描述（String(err)） */
+  error: string;
+}
+
+/** 持久化失败（非致命）：run 仍成功，但会话/运行记录未保存 */
+export interface PersistenceWarningSeed {
+  type: "persistence_warning";
+  /** 失败阶段（当前仅 persist） */
+  phase: "persist";
+  /** 错误描述（String(err)） */
+  error: string;
+}
+
+export class MemoryCompactedEvent extends SEEvent {
+  declare readonly type: "memory_compacted";
+  readonly before: number;
+  readonly after: number;
+  readonly removed: number;
+  readonly summarized: boolean;
+  constructor(base: SEEventBase, seed: MemoryCompactedSeed) {
+    super(base, seed.type);
+    this.before = seed.before;
+    this.after = seed.after;
+    this.removed = seed.removed;
+    this.summarized = seed.summarized;
+  }
+}
+
+export class MemoryWarningEvent extends SEEvent {
+  declare readonly type: "memory_warning";
+  readonly phase: "append";
+  readonly error: string;
+  constructor(base: SEEventBase, seed: MemoryWarningSeed) {
+    super(base, seed.type);
+    this.phase = seed.phase;
+    this.error = seed.error;
+  }
+}
+
+export class PersistenceWarningEvent extends SEEvent {
+  declare readonly type: "persistence_warning";
+  readonly phase: "persist";
+  readonly error: string;
+  constructor(base: SEEventBase, seed: PersistenceWarningSeed) {
+    super(base, seed.type);
+    this.phase = seed.phase;
+    this.error = seed.error;
+  }
+}
+
 /** 唯一逃生舱：工具/策略自定义事件 */
 export class SECustomEvent extends SEEvent {
   declare readonly type: "custom";
@@ -379,6 +453,9 @@ export function toEvent(base: SEEventBase, seed: SeedEvent): SEEvent {
     case "run_completed": return new RunCompletedEvent(base, seed);
     case "run_failed": return new RunFailedEvent(base, seed);
     case "run_cancelled": return new RunCancelledEvent(base, seed);
+    case "memory_compacted": return new MemoryCompactedEvent(base, seed);
+    case "memory_warning": return new MemoryWarningEvent(base, seed);
+    case "persistence_warning": return new PersistenceWarningEvent(base, seed);
     case "custom": return new SECustomEvent(base, seed);
   }
 }

@@ -10,8 +10,7 @@ se-agent 的核心设计是**一切皆事件**：Runner（`src/runtime/runner.ts
 
 消费侧用 `ev instanceof TextDeltaEvent` 判别事件类型，instanceof 收窄即得完整字段类型
 （参照 OpenAI Agents SDK 的 RunItem 类体系）。本章是事件主题的**唯一归属篇**：
-20 个事件子类、流式机制、心跳与运行中控制全部在这里讲透。
-事件总线（多 Agent 汇聚）与轨迹落盘见 [07 可观测性](./07-observability.md)。
+23 个事件子类、流式机制、心跳与运行中控制全部在这里讲透。事件总线（多 Agent 汇聚）与轨迹落盘见 [07 可观测性](./07-observability.md)。
 
 ## 1. AgentRun：一个句柄，三种消费
 
@@ -135,7 +134,7 @@ const result2 = await run2;                                 // status === "cance
 | `sessionId` | `string` | 会话 ID（`RunOptions.sessionId`，缺省自动生成） |
 | `type` | `string` | 事件名（如 `"llm_text_delta"`），与子类一一对应，供序列化/日志/跨语言消费 |
 
-### 20 个事件子类全表
+### 23 个事件子类全表
 
 | type 事件名 | 子类 | 触发时机 | 关键字段 |
 |---|---|---|---|
@@ -156,9 +155,12 @@ const result2 = await run2;                                 // status === "cance
 | `step_completed` | `StepCompletedEvent` | 每个循环步完成 | `step: number`（**已递增后的值**，与下一条 `step_started` 相同） |
 | `heartbeat` | `HeartbeatEvent` | 通道静默达到间隔的保活信号（见第 6 节） | `step: number` |
 | `run_completed` | `RunCompletedEvent` | 成功终态 | `output: string`、`steps: number`、`usage?: TokenUsage` |
-| `run_failed` | `RunFailedEvent` | 失败终态（含超步数 `MaxStepsError` 与结构化输出 `SEError`） | `error: { name: string; message: string }` |
-| `run_cancelled` | `RunCancelledEvent` | abort 终态 | `reason?: string` |
-| `custom` | `SECustomEvent` | 唯一逃生舱：工具/中间件/策略经 `ctx.run.emit(name, payload)` 发送业务事件（内核系统事件不可伪造） | `name: string`、`payload: unknown` |
+| `run_failed` | `RunFailedEvent` | 失败终态（含超步数 `MaxStepsError` 与结构化输出 `SEError`） | `error: ErrorSummary`——`{ name, message, status?, retryable?, body? }`（ProtocolError 自动填充 status/body，按 429/5xx 启发 retryable） |
+| `run_cancelled` | `RunCancelledEvent` | abort 终态 | `reason?: string`、（结果对象另有 `partialOutput`：中断前已生成的正文） |
+| `memory_compacted` | `MemoryCompactedEvent` | BufferMemory 压缩完成（每次压缩一条，见 [09 记忆](./09-memory.md)） | `before`、`after`、`removed`、`summarized: boolean` |
+| `memory_warning` | `MemoryWarningEvent` | memory.append 失败（非致命：run 仍成功，本轮对话未进入历史） | `phase: "append"`、`error: string`（同步进 `AgentRunResult.warnings`） |
+| `persistence_warning` | `PersistenceWarningEvent` | 运行记录/会话落盘失败（非致命） | `phase: "persist"`、`error: string`（同步进 `AgentRunResult.warnings`） |
+| `custom` | `SECustomEvent` | 唯一逃生舱：工具/中间件/策略经 `ctx.run.emit(name, payload)` 发送业务事件（内核系统事件不可伪造；也可 `ctx.run.emit(seedEvent)` 直接发类型化事件） | `name: string`、`payload: unknown` |
 
 > `reason` 字段的三种取值：`"interrupted"` 来自 `run.interrupt()`；`"external"` 来自持久化挂起
 > （工具 `ctx.suspend(payload, { persist: true })` 或审批 pause）；`"approval"` 预留给 Step2 审批流。
@@ -264,7 +266,7 @@ run_started(input)
 另外两个与收尾相关的字段/机制：
 
 - **`AgentRunResult.warnings`**：非致命告警（memory.append 失败、持久化失败——run 状态
-  仍是成功，但会话没有保存/落账）。同名自定义事件（`memory_warning` /
+  仍是成功，但会话没有保存/落账）。类型化事件（`memory_warning` /
   `persistence_warning`）走事件流，`await run` 的 `warnings` 字段保证调用方稳定拿到
   （不依赖事件是否被订阅）。**应用应把 warnings 透传给用户**（如提示检查磁盘）。
 - **`AgentRunResult.partialOutput`**（failed/cancelled 时）：中断前已生成的最后一条

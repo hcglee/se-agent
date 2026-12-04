@@ -200,8 +200,13 @@ export class RunEngine {
       input: typeof init.input === "string" ? init.input : textContentOf(init.input),
       vars: init.vars,
       context: init.context,
-      emit: (name, payload) => {
-        this.emit({ type: "custom", name, payload });
+      emit: (eventOrName, payload?) => {
+        // 双形态：SeedEvent（类型化事件）直接透传；(name, payload) 收敛为 custom
+        this.emit(
+          typeof eventOrName === "string"
+            ? { type: "custom", name: eventOrName, payload }
+            : eventOrName,
+        );
       },
       resumed: Boolean(direct),
       suspend: (opts) => this.handleSuspend(opts),
@@ -884,11 +889,11 @@ export class RunEngine {
         this.consumedOldSnapshot = true;
       }
     } catch (e) {
-      // 降级但必须可观测：warn 日志 + persistence_warning 自定义事件 + AgentRunResult.warnings
-      const warning = `持久化失败（运行不受影响，但会话/运行记录未保存）: ${String(e)}`;
-      this.warnings.push(warning);
-      this.emit({ type: "custom", name: "persistence_warning", payload: { phase: "persist", error: String(e) } });
-      this.deps.logger.warn("持久化失败（不影响运行）", { error: String(e) });
+      // 降级但必须可观测：warn 日志 + persistence_warning 类型化事件 + AgentRunResult.warnings
+      const errorText = String(e);
+      this.warnings.push(`持久化失败（运行不受影响，但会话/运行记录未保存）: ${errorText}`);
+      this.emit({ type: "persistence_warning", phase: "persist", error: errorText });
+      this.deps.logger.warn("持久化失败（不影响运行）", { error: errorText });
     }
   }
 

@@ -129,13 +129,9 @@ export class BufferMemory implements Memory {
       : keepPart;
     bucket.length = 0;
     bucket.push(...compressed);
-    // 压缩可观测（自定义事件）：应用据此向用户提示"较早对话已压缩"，避免"看得见、模型看不见"的落差
-    ctx.emit("memory_compacted", {
-      before,
-      after: bucket.length,
-      removed: before - bucket.length,
-      summarized: Boolean(summary),
-    });
+    // 压缩可观测（类型化事件）：消费侧 instanceof MemoryCompactedEvent 判别，
+    // 应用据此向用户提示"较早对话已压缩"，避免"看得见、模型看不见"的落差
+    ctx.emit({ type: "memory_compacted", before, after: bucket.length, removed: before - bucket.length, summarized: Boolean(summary) });
     ctx.logger.info("memory 已压缩", { before, after: bucket.length });
     if (this.store) await this.store.save({ sessionId: ctx.sessionId, messages: [...bucket] });
   }

@@ -117,8 +117,18 @@ const memory = new BufferMemory({
    （保留个人事实/数字/未完成事项），以 `[早前对话摘要]` 标记消息插入历史开头；
    `strategy: "truncate"` 则超限旧消息直接丢弃。**摘要失败自动降级为截断**，不阻断本次 run。
 
-**压缩是可观测的**：每次压缩发 `name: "memory_compacted"` 自定义事件
-（payload：`{ before, after, removed, summarized }`），事件流（含 eventBus）都能收到。
+**压缩是可观测的**：每次压缩发一条 `MemoryCompactedEvent` 类型化事件，消费侧
+`instanceof` 判别、字段强类型（事件流与 EventBus 都能收到）：
+
+```ts
+for await (const ev of run) {
+  if (ev instanceof MemoryCompactedEvent) {
+    ui.showTip(`较早对话已压缩（${ev.removed} 条，${ev.summarized ? "已生成摘要" : "直接截断"}）`);
+    // ev.before / ev.after / ev.removed / ev.summarized
+  }
+}
+```
+
 UI 据此提示"较早对话已压缩"，避免"界面看得见、模型看不见"的静默落差——桌面端长会话
 建议必接这个事件。
 

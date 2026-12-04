@@ -221,6 +221,9 @@ export {
   RunCompletedEvent,
   RunFailedEvent,
   RunCancelledEvent,
+  MemoryCompactedEvent,
+  MemoryWarningEvent,
+  PersistenceWarningEvent,
   SECustomEvent,
 } from "./core/types/events.js";
 export type { SEEventBase, SeedEvent, PauseReason } from "./core/types/events.js";
