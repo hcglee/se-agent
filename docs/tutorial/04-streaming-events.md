@@ -155,7 +155,7 @@ const result2 = await run2;                                 // status === "cance
 | `step_completed` | `StepCompletedEvent` | 每个循环步完成 | `step: number`（**已递增后的值**，与下一条 `step_started` 相同） |
 | `heartbeat` | `HeartbeatEvent` | 通道静默达到间隔的保活信号（见第 6 节） | `step: number` |
 | `run_completed` | `RunCompletedEvent` | 成功终态 | `output: string`、`steps: number`、`usage?: TokenUsage` |
-| `final_answer` | `FinalAnswerEvent` | **最终答案确定**（紧邻 run_completed 之前）：ReAct 流式 delta 无法预知本轮是否最终答案（取决于模型本轮是否调工具），UI 收到后把此前最后一段连续 text_delta 归位为"最终答案"展示 | `output: string`（完整最终文本）、`steps: number` |
+| `final_answer` | `FinalAnswerEvent` | **最终答案确定**（紧邻 run_completed 之前）：ReAct 流式 delta 无法预知本轮是否最终答案（取决于模型本轮是否调工具），UI 收到后把此前最后一段连续 text_delta 从"过程"区**移除**并放入"答案"区（归位 = 移动而非复制，否则同一段文本重复展示） | `output: string`（完整最终文本）、`steps: number` |
 | `run_failed` | `RunFailedEvent` | 失败终态（含超步数 `MaxStepsError` 与结构化输出 `SEError`） | `error: ErrorSummary`——`{ name, message, status?, retryable?, body? }`（ProtocolError 自动填充 status/body，按 429/5xx 启发 retryable） |
 | `run_cancelled` | `RunCancelledEvent` | abort 终态 | `reason?: string`、（结果对象另有 `partialOutput`：中断前已生成的正文） |
 | `memory_compacted` | `MemoryCompactedEvent` | BufferMemory 压缩完成（每次压缩一条，见 [09 记忆](./09-memory.md)） | `before`、`after`、`removed`、`summarized: boolean` |
