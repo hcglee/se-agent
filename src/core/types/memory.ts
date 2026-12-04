@@ -10,6 +10,25 @@ export interface Memory {
   clear(ctx: RunContext): Promise<void>;
 }
 
+/** 压缩结果：压缩后的历史（新数组）+ 是否产生了摘要（透传给 memory_compacted 事件） */
+export interface CompressionOutcome {
+  messages: ChatMessage[];
+  summarized?: boolean;
+}
+
+/**
+ * 记忆压缩器（端口）：历史超过触发阈值时由 Memory 实现调用，压缩策略由实现方自定义
+ * （摘要、截断、滚动窗口、检索重建上下文……）。内置参考实现见 memory/compressors.ts
+ * （TruncateCompressor / SummarizeCompressor），经 BufferMemory 的
+ * `compression.compressor` 接入。
+ *
+ * 契约：返回压缩后的**新数组**（不要原地修改入参——实现以"是否返回原数组"判定无可压缩）；
+ * tool_call/tool_result 配对不拆散由实现自行保证（内置实现已处理）。
+ */
+export interface MemoryCompressor {
+  compress(messages: ChatMessage[], ctx: RunContext): CompressionOutcome | Promise<CompressionOutcome>;
+}
+
 export interface VectorItem {
   id: string;
   text: string;

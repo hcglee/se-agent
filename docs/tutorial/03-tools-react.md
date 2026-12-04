@@ -1021,6 +1021,24 @@ agent.resumeRun(sessionId, resumeData, { context: { env: "prod" } }); // 重传�
 
 旧版单文件格式（会话文件内联 runs）在首次 load / save / deleteRun 时自动迁移拆分，无需手动处理。
 
+**run 记录保留策略（`RunRetentionPolicy` 端口）**：缺省永不裁剪（全量保留，前端可从任意 run 回放）；需要控制磁盘占用时配置 `retention`——在本会话产生终态 run 落盘时评估删除（每 run 至多一次，不随步进高频触发）：
+
+```ts
+import { JsonFileStore, keepLastRuns } from "../src/index.js";
+
+// 内置糖：保留最近 50 条（paused 默认永不删——挂起恢复依赖它）
+const store = new JsonFileStore("./.se-sessions", { retention: keepLastRuns(50) });
+
+// 或完全自定义：时间窗清理 / 归档后删除 / 按 status 过滤……
+const store2 = new JsonFileStore("./.se-sessions", {
+  retention: {
+    selectDrops: (runs, sessionId) => runs.filter((r) => r.status === "failed").map((r) => r.runId),
+  },
+});
+```
+
+注意：删除 paused 记录会使挂起恢复失效，策略自行权衡。
+
 `SessionStore` 是接口，`JsonFileStore` 是参考实现——数据库 / Redis 等后端实现同一契约（`save` / `load` / `list` / `deleteRun` / `delete`）即可接入。
 
 `npm run demo:08` 对此有断言：审批挂起 → 挂起状态落盘（pending 批次与挂起点 id 一致）→ 全新 Agent 实例（模拟进程重启）从 store 恢复重放拿到审批结果 → 旧记录消费删除、新记录带 `resumedFrom`。

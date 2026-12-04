@@ -8,8 +8,10 @@
  *   含该 run 的消息栈全量快照）。
  *
  * 引擎每执行一步 persist 一次：只重写**本 run 自己**的文件，历史 run 与会话记忆零读改写
- * ——单步保存成本从 O(会话全部历史) 降到 O(本 run 快照)。run 记录永不裁剪：前端可从任意
- * run 回放、翻看最早对话的原始历史（需要清理时由应用按 runId 自行 deleteRun）。
+ * ——单步保存成本从 O(会话全部历史) 降到 O(本 run 快照)。run 记录缺省永不裁剪：前端可从
+ * 任意 run 回放、翻看最早对话的原始历史；需要控制磁盘占用时配置 retention
+ * （RunRetentionPolicy 端口，如 keepLastRuns 保留最近 N 条），策略由应用自定义，在本会话
+ * 产生终态 run 时评估删除。
  *
  * 保存语义按 SessionStore 契约为 patch 合并（防同会话多 run 并发写互相覆盖）：
  * - messages：patch 存在该 key 则整体替换（含清空为 []）
@@ -27,7 +29,8 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { dirname, join } from "node:path";
 import { SEError } from "../core/errors.js";
 import type { ChatMessage } from "../core/types/llm.js";
-import type { PersistedRun, PersistedSession, SessionStore } from "../core/types/storage.js";
+import { isTerminalRunStatus } from "../core/types/storage.js";
+import type { PersistedRun, PersistedSession, RunRetentionPolicy, SessionStore } from "../core/types/storage.js";
 
 /** 会话文件盘上形态（旧版含内联 runs，读入后即迁移拆分） */
 interface SessionFile {
@@ -41,7 +44,13 @@ export class JsonFileStore implements SessionStore {
   /** 同会话操作串行锁（迁移 / 会话文件读改写不能交错，否则丢更新） */
   private locks = new Map<string, Promise<void>>();
 
-  constructor(private dir: string) {}
+  /**
+   * @param dir 会话存储目录
+   * @param options.retention 可选 run 记录保留策略（RunRetentionPolicy 端口，缺省永不
+   *   裁剪）：本会话产生终态 run 落盘时评估要删除的 runId（如 keepLastRuns(n) 保留最近
+   *   n 条）；删除 paused 记录会使挂起恢复失效，策略自行权衡。
+   */
+  constructor(private dir: string, private options: { retention?: RunRetentionPolicy } = {}) {}
 
   async save(patch: Parameters<SessionStore["save"]>[0]): Promise<void> {
     await this.withLock(patch.sessionId, async () => {
@@ -59,6 +68,13 @@ export class JsonFileStore implements SessionStore {
       } else if (patch.runs) {
         // 只落 runs 的 patch：确保会话文件存在并轻触 updatedAt（messages 保持不动）
         await this.writeSessionFile(patch.sessionId, { updatedAt, messages: existing?.messages ?? [] });
+      }
+      // 保留策略评估：仅当本次 patch 含终态 run 时触发（每 run 至多一次，不随步进高频评估）
+      const patched = patch.runs ? Object.values(patch.runs) : [];
+      if (this.options.retention && patched.some((r) => isTerminalRunStatus(r.status))) {
+        const runs = await this.readRuns(patch.sessionId);
+        const drops = new Set(await this.options.retention.selectDrops(runs, patch.sessionId));
+        for (const runId of drops) await rm(this.runFileOf(patch.sessionId, runId), { force: true });
       }
     });
   }

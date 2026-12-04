@@ -9,14 +9,15 @@
  * - SessionStore 背书：配置 store 后历史随 append 落盘、load 时从 store 恢复（跨进程记忆；
  *   与挂起恢复的落盘同用 JsonFileStore，PersistedSession.messages 就是为它准备的字段）；
  * - 记忆压缩（吸收 AgentScope CompressionConfig 思路）：load 时超过 maxMessages 触发，
- *   按消息切割且 tool_call/tool_result 配对不拆散（tool 消息永远跟随其 assistant 进入保留区），
- *   可选经 Model 产出结构化摘要注入历史开头；摘要失败降级为直接截断，不阻断本次 run。
+ *   tool_call/tool_result 配对不拆散（tool 消息永远跟随其 assistant 进入保留区），可选经
+ *   Model 产出结构化摘要注入历史开头；摘要失败降级为直接截断，不阻断本次 run。压缩策略
+ *   本身是端口（MemoryCompressor），内置 Truncate/Summarize 两个参考实现，应用可整体替换。
  */
-import { textContentOf } from "../core/types/content.js";
 import type { ChatMessage, Model } from "../core/types/llm.js";
-import type { Memory } from "../core/types/memory.js";
+import type { Memory, MemoryCompressor } from "../core/types/memory.js";
 import type { RunContext } from "../core/types/run.js";
 import type { SessionStore } from "../core/types/storage.js";
+import { SummarizeCompressor, TruncateCompressor } from "./compressors.js";
 
 /** 记忆压缩配置（AgentScope CompressionConfig 同款字段） */
 export interface CompressionConfig {
@@ -33,6 +34,12 @@ export interface CompressionConfig {
    * - "none"：不压缩，历史无限增长（长会话上下文上限由应用负责）
    */
   strategy?: "summarize" | "truncate" | "none";
+  /**
+   * 自定义压缩器（MemoryCompressor 端口）：配置后优先于 strategy/model/keepRecent——
+   * 摘要、截断之外可自实现滚动窗口、检索重建等任意策略（tool 配对不拆散由实现保证）。
+   * strategy: "none" 仍表示完全关闭压缩（优先级最高，compressor 不生效）。
+   */
+  compressor?: MemoryCompressor;
 }
 
 export interface BufferMemoryOptions {
@@ -41,17 +48,15 @@ export interface BufferMemoryOptions {
   /**
    * 记忆压缩兜底（默认开启！）：历史超过 maxMessages（默认 40）触发压缩，默认策略
    * truncate 保留最近 keepRecent（默认 4）条——旧上下文会被移除并随 store 落盘覆盖。
-   * 每次压缩发 name:"memory_compacted" 自定义事件（payload: { before, after, removed,
-   * summarized }），应用据此提示"较早对话已压缩"；strategy:"none" 完全关闭压缩。
+   * 每次压缩发 MemoryCompactedEvent 类型化事件（instanceof 判别，字段 before/after/
+   * removed/summarized），应用据此提示"较早对话已压缩"；strategy:"none" 完全关闭压缩；
+   * 也可配自定义 compression.compressor 整体替换压缩策略。
    */
   compression?: CompressionConfig;
 }
 
 const DEFAULT_MAX_MESSAGES = 40;
 const DEFAULT_KEEP_RECENT = 4;
-const SUMMARY_SYSTEM =
-  "你是对话摘要器。把下面的对话历史压缩为一段摘要，必须保留：用户提供的个人事实（姓名、编号、偏好等）、" +
-  "关键决定与数字、未完成的事项。直接输出摘要正文，不要任何前言或解释。";
 
 export class BufferMemory implements Memory {
   /** 会话分桶：同一实例服务多会话（组合层常态）时历史按 sessionId 严格隔离 */
@@ -61,6 +66,8 @@ export class BufferMemory implements Memory {
   private keepRecent: number;
   private summaryModel?: Model;
   private strategy: "summarize" | "truncate" | "none";
+  /** 压缩器端口：显式配置优先，否则按策略取内置参考实现（none 时不会被调用） */
+  private compressor: MemoryCompressor;
 
   constructor(options: BufferMemoryOptions = {}) {
     this.store = options.store;
@@ -68,6 +75,11 @@ export class BufferMemory implements Memory {
     this.keepRecent = options.compression?.keepRecent ?? DEFAULT_KEEP_RECENT;
     this.summaryModel = options.compression?.model;
     this.strategy = options.compression?.strategy ?? (options.compression?.model ? "summarize" : "truncate");
+    this.compressor =
+      options.compression?.compressor ??
+      (this.strategy === "summarize" && this.summaryModel
+        ? new SummarizeCompressor(this.summaryModel, this.keepRecent)
+        : new TruncateCompressor(this.keepRecent));
   }
 
   /** 会话桶（store 背书时桶内以落盘历史为准——load 一次，此后进程内为准） */
@@ -106,51 +118,19 @@ export class BufferMemory implements Memory {
   }
 
   /**
-   * 压缩：切割点保证 tool_call/tool_result 配对不拆散——切割点落在 tool 结果上时左移，
-   * 把它与其 assistant(toolCalls) 一起留在保留区；前缀（被压缩部分）也因此天然完整。
+   * 压缩：经压缩器端口执行（内置参考实现或应用自定义）。tool_call/tool_result 配对
+   * 不拆散由压缩器实现负责（内置见 compressors.ts）。压缩可观测：发 MemoryCompactedEvent
+   * 类型化事件（instanceof 判别），应用据此向用户提示"较早对话已压缩"，避免
+   * "看得见、模型看不见"的落差。
    */
   private async compress(ctx: RunContext, bucket: ChatMessage[]): Promise<void> {
     const before = bucket.length;
-    const cut = this.cutIndex(bucket);
-    if (cut <= 0) return;
-    const oldPart = bucket.slice(0, cut);
-    const keepPart = bucket.slice(cut);
-    let summary: string | undefined;
-    if (this.strategy === "summarize" && this.summaryModel) {
-      try {
-        summary = await this.summarize(oldPart);
-      } catch (e) {
-        // 摘要是优化不是正确性：失败降级为直接截断，不阻断本次 run
-        ctx.logger.warn("memory 摘要生成失败，降级为截断", { error: String(e) });
-      }
-    }
-    const compressed = summary
-      ? [{ role: "user" as const, content: `[早前对话摘要]\n${summary}` }, ...keepPart]
-      : keepPart;
+    const outcome = await this.compressor.compress(bucket, ctx);
+    if (outcome.messages === bucket) return; // 压缩器判定无可压缩（返回原数组）：不发声不落盘
     bucket.length = 0;
-    bucket.push(...compressed);
-    // 压缩可观测（类型化事件）：消费侧 instanceof MemoryCompactedEvent 判别，
-    // 应用据此向用户提示"较早对话已压缩"，避免"看得见、模型看不见"的落差
-    ctx.emit({ type: "memory_compacted", before, after: bucket.length, removed: before - bucket.length, summarized: Boolean(summary) });
+    bucket.push(...outcome.messages);
+    ctx.emit({ type: "memory_compacted", before, after: bucket.length, removed: before - bucket.length, summarized: Boolean(outcome.summarized) });
     ctx.logger.info("memory 已压缩", { before, after: bucket.length });
     if (this.store) await this.store.save({ sessionId: ctx.sessionId, messages: [...bucket] });
-  }
-
-  private cutIndex(bucket: ChatMessage[]): number {
-    let cut = bucket.length - this.keepRecent;
-    while (cut > 0 && bucket[cut].role === "tool") cut--;
-    return cut;
-  }
-
-  private async summarize(oldPart: ChatMessage[]): Promise<string> {
-    const transcript = oldPart.map((m) => `${m.role}: ${textContentOf(m.content)}`).join("\n");
-    const res = await this.summaryModel!.complete({
-      messages: [
-        { role: "system", content: SUMMARY_SYSTEM },
-        { role: "user", content: transcript },
-      ],
-      temperature: 0.2,
-    });
-    return textContentOf(res.message.content);
   }
 }

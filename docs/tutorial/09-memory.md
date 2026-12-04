@@ -146,6 +146,30 @@ const compressed = await memory.load(ctx);      // → 4 条
 // [3] assistant: 订单 B200 配送中。
 ```
 
+**压缩策略是端口（`MemoryCompressor`）**：摘要 / 截断只是内置参考实现
+（[compressors.ts](../../src/memory/compressors.ts)），应用可整体替换任意策略——滚动窗口、
+检索重建上下文、按 token 预算裁剪……：
+
+```ts
+import type { MemoryCompressor } from "../src/index.js";
+
+// 例：只保留最近 10 条（真实场景可以是向量检索重建、按 token 预算裁剪等）
+const rolling: MemoryCompressor = {
+  compress(messages) {
+    return { messages: messages.slice(-10), summarized: false };
+  },
+};
+
+const memory = new BufferMemory({
+  compression: { maxMessages: 40, compressor: rolling }, // 配置后优先于 strategy/model/keepRecent
+});
+```
+
+契约：返回压缩后的**新数组**（返回原数组 = 本次无可压缩，不发事件不落盘）；
+`tool_call/tool_result` 配对不拆散由实现自行保证（内置实现已处理）；返回的
+`summarized` 透传给 `MemoryCompactedEvent`。`strategy: "none"` 优先级最高——完全关闭
+压缩，compressor 不生效。
+
 ## 4. VectorMemory：知识注入 RAG
 
 对话记忆管"聊过什么"，知识记忆管"库有什么"。

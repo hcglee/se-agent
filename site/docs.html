@@ -775,7 +775,7 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
           <li><b>A 路线机制</b>：emit external_input_required → 引擎登记 waiter（run 不结束、事件流保持开启）→ 外部 run.resume(id, data) → 工具拿到 data 继续；abort → 挂起点抛 CancelledError；run 结束时未决 waiter 全部拒绝。</li>
           <li><b>B 路线机制</b>：ctx.suspend 沿执行栈抛 PauseSignal（唯一穿透"错误转结果"规则的异常，因为它不是错误是控制流）；<b>挂起调用不回填 tool 消息</b>（占位文本会污染对话，真实结果延迟到恢复重放时补齐）；run 结束于 paused；恢复重放时挂起工具<b>从头执行</b>、执行到 suspend 直接返回恢复数据——<b>挂起点之前的副作用必须幂等或可去重</b>。</li>
           <li><b>并行批次中的挂起不中断兄弟调用</b>：串行时挂起调用及其后未执行的调用进 pending；并行时只有挂起的调用进 pending，兄弟调用照常完成回填。恢复重放只重放 pending 批次。</li>
-          <li><b>跨进程恢复 × SessionStore</b>：配置 <code class="inline">store</code>（如 <code class="inline">new JsonFileStore("./.se-sessions")</code>）后快照随 persist() 落盘，重启后新 Agent 实例 resumeRun 走 store 路线；<code class="inline">RunOptions.context / vars</code> 不落盘，经 resumeRun 第三参重传。JsonFileStore 保证原子写（临时文件 + rename）与 patch 合并。</li>
+          <li><b>跨进程恢复 × SessionStore</b>：配置 <code class="inline">store</code>（如 <code class="inline">new JsonFileStore("./.se-sessions")</code>）后快照随 persist() 落盘，重启后新 Agent 实例 resumeRun 走 store 路线；<code class="inline">RunOptions.context / vars</code> 不落盘，经 resumeRun 第三参重传。JsonFileStore 保证原子写（临时文件 + rename）与 patch 合并；run 记录每 run 一文件、缺省永不裁剪（可从任意 run 回放），可用 <code class="inline">retention</code>（<code class="inline">RunRetentionPolicy</code> 端口，内置 <code class="inline">keepLastRuns</code>）在本会话产生终态 run 时评估清理。</li>
           <li><b>emit 与心跳</b>：<code class="inline">ctx.run.emit(name, payload)</code> 把业务事件包装为 custom 事件进主事件流（系统事件不可伪造）；emit + suspend 组合 = "通知外部需要你了 + 等外部处理完"。心跳 <code class="inline">heartbeatInterval</code>（Agent 级默认 15 秒，Run 级覆盖，0 关闭）在通道静默期发 heartbeat 保活——静默检测语义，高频事件自动刷新计时不叠噪音。</li>
           <li><b>ToolRegistry</b>：工具的运行时花名册——<code class="inline">register / unregister / get / has / list / schemas()</code>，重名抛 SEError；<code class="inline">registry.schemas()</code> 每步取一次，动态注册的工具下一轮即对模型可见。</li>
         </ul>
@@ -1634,6 +1634,7 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
         </ol>
         <p><b>压缩是可观测的</b>：每次压缩发一条 <code class="inline">MemoryCompactedEvent</code> 类型化事件（消费侧 <code class="inline">instanceof</code> 判别，字段 before / after / removed / summarized），UI 据此提示"较早对话已压缩"，避免"界面看得见、模型看不见"的静默落差。</p>
         <p>示例 09 的离线断言演示了完整过程：10 条合成历史（含两段完整工具调用对）压缩成 4 条——[0] 是摘要消息，[1][2] 是初始切割点本落在 tool 结果上、左移后从 assistant 开始的完整配对。</p>
+        <p><b>压缩策略是端口</b>（<code class="inline">MemoryCompressor</code>）：摘要 / 截断只是内置参考实现，应用可整体替换任意策略（滚动窗口、检索重建上下文、按 token 预算裁剪……）——经 <code class="inline">compression.compressor</code> 接入，配置后优先于 strategy / model / keepRecent。契约：返回压缩后的<b>新数组</b>（返回原数组 = 本次无可压缩，不发事件不落盘），tool 配对不拆散由实现保证；<code class="inline">strategy: "none"</code> 优先级最高。</p>
 
         <h3 id="ch09-4">VectorMemory 与 knowledge_search</h3>
         <p>对话记忆管"聊过什么"，知识记忆管"库有什么"。VectorMemory 在 run 开始时按用户输入检索知识库，把命中资料注入 prompt：</p>

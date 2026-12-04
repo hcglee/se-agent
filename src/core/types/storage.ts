@@ -51,6 +51,25 @@ export interface PersistedSession {
 }
 
 /**
+ * run 记录保留策略（端口）：决定本会话哪些 run 记录可以删除。
+ * 框架缺省"永不裁剪"（历史全量保留，前端可从任意 run 回放）；需要控制磁盘占用时
+ * 应用可提供自己的策略（保留最近 N 条 / 按时间窗清理 / 归档后删除等），内置参考
+ * 实现见 persistence/retention.ts（keepLastRuns）。
+ *
+ * 触发时机：本会话产生终态 run 落盘时评估（每 run 至多一次，不随步进高频触发）。
+ * 注意：删除 paused 记录会使挂起恢复失效——除非明确要放弃挂起 run，否则应保留。
+ */
+export interface RunRetentionPolicy {
+  /** 返回可删除的 runId 集合（空数组 = 全部保留）；runs 为该会话当前全部 run 记录 */
+  selectDrops(runs: PersistedRun[], sessionId: string): string[] | Promise<string[]>;
+}
+
+/** run 是否已终态（running / paused 之外均为终态） */
+export function isTerminalRunStatus(status: RunStatus): boolean {
+  return status !== "running" && status !== "paused";
+}
+
+/**
  * 保存语义为**按 key 合并 patch**（防止同会话多 run 并发写互相覆盖）：
  * - messages：patch 中存在该 key 则整体替换（含清空为 []）
  * - runs：按 runId 合并
