@@ -993,7 +993,7 @@ B 路线的快照默认活在 Agent 实例内存里——进程重启即失。�
 ```ts
 import { JsonFileStore } from "../src/persistence/json-file-store.js";
 
-const store = new JsonFileStore("./.se-sessions"); // 一个会话一个 JSON 文件
+const store = new JsonFileStore("./.se-sessions"); // 会话记忆与每条 run 记录分文件落盘，runs 永不裁剪
 const agent = new SEAgent({ name: "prod", model, tools, store });
 
 // ── 进程 A：挂起 → paused，状态已落盘 ──
@@ -1005,7 +1005,7 @@ const agentB = new SEAgent({ name: "prod", model, tools, store });
 const run2 = agentB.resumeRun("order-42", { [callId]: { approved: true } });
 ```
 
-**落盘内容**：每次 `persist()` 把整条 run 记录写进会话文件——消息栈、`state.data`、step、挂起批次（`pending`），外加恢复所需的 init 子集（`schema` / `providerOptions` 等单次 run 覆盖项）。**`RunOptions.context` 与 `vars` 不落盘**（按契约），跨进程恢复时经 `resumeRun` 第三参重传：
+**落盘内容**：每次 `persist()` 把整条 run 记录写进**该 run 自己的记录文件**——消息栈、`state.data`、step、挂起批次（`pending`），外加恢复所需的 init 子集（`schema` / `providerOptions` 等单次 run 覆盖项）。**`RunOptions.context` 与 `vars` 不落盘**（按契约），跨进程恢复时经 `resumeRun` 第三参重传：
 
 ```ts
 agent.resumeRun(sessionId, resumeData, { context: { env: "prod" } }); // 重传值优先于快照
@@ -1014,8 +1014,12 @@ agent.resumeRun(sessionId, resumeData, { context: { env: "prod" } }); // 重传�
 **恢复流程**：`resumeRun` 优先取 Agent 内存快照；miss 且配置了 store 时，从会话文件中取**最新的 paused 记录**（按落盘时间）重建快照——快照在引擎启动前异步加载，加载失败（无可恢复记录）时事件流立即结束、`await run` 抛出 `SEError`。恢复完成后旧挂起记录被**消费删除**（先写新记录再删旧，崩溃窗口内旧记录仍在、恢复语义幂等），新 run 落盘时以 `resumedFrom` 留档溯源。
 
 **JsonFileStore 的工程保证**：
+- **runs 永不裁剪**：每条 run 一个独立文件（`runs/<会话>/<runId>.json`），历史 run 互不影响——前端可从任意 run 回放、翻看最早对话的原始历史（需要清理时由应用按 runId 自行 `deleteRun`）；
+- **增量写**：每步 persist 只重写本 run 自己的文件，会话文件只承载可瘦身的会话历史（`messages`）——单步保存成本是 O(本 run 快照) 而非 O(会话全部历史)；
 - **原子写**：先写同目录临时文件再 `rename`——进程崩溃不会留下半截 JSON；
-- **patch 合并**：`save` 按 `SessionStore` 契约合并（`messages` 整体替换、`runs` 按 runId 合并、同 runId 整条替换），同会话多个 run 的落盘互不覆盖；同会话读改写在进程内用锁串行。
+- **patch 合并**：`save` 按 `SessionStore` 契约合并（`messages` 整体替换、`runs` 按 runId 整条替换），同会话多个 run 的落盘互不覆盖；同会话读改写在进程内用锁串行。
+
+旧版单文件格式（会话文件内联 runs）在首次 load / save / deleteRun 时自动迁移拆分，无需手动处理。
 
 `SessionStore` 是接口，`JsonFileStore` 是参考实现——数据库 / Redis 等后端实现同一契约（`save` / `load` / `list` / `deleteRun` / `delete`）即可接入。
 
