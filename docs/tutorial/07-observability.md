@@ -112,7 +112,7 @@ const agentB = new SEAgent({ name: "B", systemPrompt: "...", model, eventBus: bu
 | 方法 | 说明 |
 |---|---|
 | `emit(event)` | 同步广播：先发给订阅了该类型的 handler，再发给 onAny 的 handler |
-| `on(type, handler)` | 订阅指定类型事件（`type` 为 20 个事件名之一：19 个业务事件 + `custom` 逃生舱），handler 自动收窄为对应子类；返回**退订函数** |
+| `on(type, handler)` | 订阅指定类型事件（`type` 为 23 个事件名之一：22 个业务事件 + `custom` 逃生舱），handler 自动收窄为对应子类；返回**退订函数** |
 | `onAny(handler)` | 订阅全部事件；返回退订函数 |
 
 ### 设计要点（以源码为准）
@@ -165,7 +165,7 @@ detach();                              // 按需停止收集
 }
 ```
 
-- 事件按**时间序**排列，`type` 记录的是事件名（与 20 个子类一一对应：19 个业务事件 +
+- 事件按**时间序**排列，`type` 记录的是事件名（与 23 个子类一一对应：22 个业务事件 +
   `custom` 逃生舱，见 [04 流式与事件](./04-streaming-events.md) 事件全表）
 - 多 Agent 场景包含 `parentRunId`，可直接还原成委派树
 - 序列化遇到不可序列化字段（如 `error` 对象、自定义 payload 里的特殊值）时，

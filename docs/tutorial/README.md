@@ -35,7 +35,7 @@
 
 ### 1.2 一切皆事件
 
-Runner（`src/runtime/runner.ts`）是全框架唯一的状态机，所有行为都通过 **`SEEvent` 类体系**对外表达：基类承载基座字段（`ts` / `runId` / `parentRunId` / `agentName` / `sessionId`），19 个具体子类承载业务字段（`RunStartedEvent`、`TextDeltaEvent`、`ToolCallCompletedEvent`、`RunPausedEvent`、`HeartbeatEvent`……）。消费侧 `ev instanceof TextDeltaEvent` 判别即收窄，得到完整字段类型。
+Runner（`src/runtime/runner.ts`）是全框架唯一的状态机，所有行为都通过 **`SEEvent` 类体系**对外表达：基类承载基座字段（`ts` / `runId` / `parentRunId` / `agentName` / `sessionId`），23 个具体子类承载业务字段（`RunStartedEvent`、`TextDeltaEvent`、`ToolCallCompletedEvent`、`RunPausedEvent`、`HeartbeatEvent`……）。消费侧 `ev instanceof TextDeltaEvent` 判别即收窄，得到完整字段类型。
 
 `agent.run(input)` 返回的 `AgentRun` 句柄是双面接口：
 
@@ -95,7 +95,7 @@ runtime        agent（SEAgent 装配）+ runner（RunEngine 状态机）—— 
 | 智能体团队 | `createTeam`：多成员共享转写本（黑板）多轮会议——`turnPolicy` 发言策略（round_robin / selector 主持人选人 / custom）、`stopWhen` 终止谓词 + `maxRounds` 预算、turn 级流式（成员 token 事件进团队流）、`team_turn_completed` 轮次边界；团队自身是 AgentLike：`createTeamTool` 变工具（supervisor）、可嵌套、事件成树零内核改动 | [12 智能体团队与组织树](./12-agent-team.md) |
 | 组织树 | `createOrg`：主 Agent 声明式配置下属（父子/兄弟层级，类似公司组织架构），看名册 **@点名** 委派具体下属（**下属不是工具**）、追问再派、汇总答复；主管按 `sessionId` 接续对话记忆；部门可为 team/嵌套 org（集团-子公司）；`maxDelegations` 预算 + `org_delegation_completed` 落账事件 | [12 智能体团队与组织树](./12-agent-team.md) |
 | Super-agent | `createSuperAgent`：DeepSeek《Super-agent 设计探索》核心域的常驻事件驱动实体——Router/Worker 双层（Router 只研判分派不执行、Worker 隔离并发）、Trigger/Thread/Eval 两级过滤（程序 gate + 模型研判）、Ticket+Mandate（工单落账 + 复活）、订阅直通（线程事件程序注入 Worker 不经 Router）、结构化 Report + Channel 统一写回；记忆/上下文与单 Agent 的差异与单 Agent 分层对照（Router 常驻 / Worker 按票隔离 / BufferMemory 会话分桶）；`waitIdle`/`close` 忙闲收束，零内核改动 | [13 Super-agent](./13-superagent.md) |
-| 技能（Skill） | `loadSkills(dir)` 扫描 SKILL.md；`AgentConfig.skills` 自动接线：索引常驻 systemPrompt、正文按需经 `load_skill` 注入（Agent Skills 约定，零 SDK） | [11 技能与 MCP](./11-skills-mcp.md) |
+| 技能（Skill） | `loadSkills(dir)` 扫描 SKILL.md；`new SkillMiddleware(skills)` 挂载即接线：索引常驻 systemPrompt、正文按需经 `load_skill` 注入（Agent Skills 约定，零 SDK） | [11 技能与 MCP](./11-skills-mcp.md) |
 | MCP 接入 | `createMcpTools` 基于**官方 @modelcontextprotocol/sdk**（stdio / Streamable HTTP 双传输，ping/取消/progress/会话重 init 内置）+ 薄适配层把远端工具转成框架 Tool；tools/list_changed 自动刷新、resources/prompts 收敛 | [11 技能与 MCP](./11-skills-mcp.md) |
 
 ---
@@ -114,7 +114,7 @@ runtime        agent（SEAgent 装配）+ runner（RunEngine 状态机）—— 
 | [08 结构化输出](./08-structured-output.md) | `RunOptions.schema`：JSON Schema 约束模型输出（AgentScope 同款方案；声明推荐用 zod → `z.toJSONSchema` 转换，结果用 `safeParse` 校验收窄） |
 | [09 记忆](./09-memory.md) | Memory 接口与 Runner 接线、BufferMemory（对话记忆 + SessionStore 背书 + 压缩）、VectorMemory（知识注入 RAG）、knowledge_search 工具、composeMemories 多记忆组合 |
 | [10 编排](./10-orchestration.md) | 子 Agent 委派（AgentLike / createAgentTool：委派树、abort 级联、深度防护）、异构子 Agent（createForeignAgent / createRemoteAgent）、A2A 双向互操作（serveA2a / createA2aAgent）、PlanExecuteStrategy 先规划后执行、自定义策略 |
-| [11 技能与 MCP](./11-skills-mcp.md) | Skill 技能包（loadSkills / load_skill 按需注入 / AgentConfig.skills 自动接线）、MCP 工具接入（createMcpTools：官方 SDK + 薄适配，stdio/HTTP、动态刷新、resources/prompts）、依赖边界原则、组合用法 |
+| [11 技能与 MCP](./11-skills-mcp.md) | Skill 技能包（loadSkills / load_skill 按需注入 / SkillMiddleware 显式挂载自动接线）、MCP 工具接入（createMcpTools：官方 SDK + 薄适配，stdio/HTTP、动态刷新、resources/prompts）、依赖边界原则、组合用法 |
 | [12 智能体团队与组织树](./12-agent-team.md) | Agent Team：转写本黑板 + 成员档案 + turnPolicy 三种发言策略 + stopWhen/maxRounds 终止条件、turn 级流式与轮次边界事件、事件成树、supervisor 模式（createTeamTool）、选型（委派 vs 团队）；组织树 createOrg：层级委派（点名协议/追问再派/对话记忆/防环）、org 嵌套 |
 | [13 Super-agent](./13-superagent.md) | DeepSeek Super-agent 核心域原生落地：Router/Worker 双层架构、Trigger/Thread/Eval 两级过滤与批量合并、Ticket/Mandate/订阅直通/复活、结构化 Report 与 Channel 写回、maxConcurrent 并发预算与 sa.stop 人员叫停、Team/Org/Super-agent 选型对照、记忆/上下文管理与单 Agent 的差异、前端可观测（事件流即前端数据面） |
 

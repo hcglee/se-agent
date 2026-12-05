@@ -851,7 +851,7 @@ run.<span class="fn">resume</span>(suspendId, data);    <span class="cmt">// 向
         </table>
 
         <h3 id="ch04-2">SEEvent 类体系与 23 个事件</h3>
-        <p>事件定义在 <code class="inline">src/core/types/events.ts</code>：基类只承载基座字段与 type 事件名，20 个子类各自承载业务字段。Runner 内部发射的是纯数据联合，在 emit 边界经穷尽 switch 统一构造为类实例——<b>漏掉任何一种事件，TypeScript 编译直接报错</b>，保证子类体系与内核同步。基座字段（每条事件都有）：</p>
+        <p>事件定义在 <code class="inline">src/core/types/events.ts</code>：基类只承载基座字段与 type 事件名，23 个子类各自承载业务字段。Runner 内部发射的是纯数据联合，在 emit 边界经穷尽 switch 统一构造为类实例——<b>漏掉任何一种事件，TypeScript 编译直接报错</b>，保证子类体系与内核同步。基座字段（每条事件都有）：</p>
         <table class="mini-tbl">
           <thead><tr><th>字段</th><th>说明</th></tr></thead>
           <tbody>
@@ -2021,7 +2021,7 @@ description: 公司周报格式规范：以【周报】开头、含"本周要点
   systemPrompt: <span class="str">"涉及周报格式先加载周报技能；任何算术必须调用 add 工具，禁止心算。"</span>,
   model,
   tools: [...mcp.tools, localCalc], <span class="cmt">// MCP 工具 + 本地工具</span>
-  skills,                           <span class="cmt">// 技能</span>
+  middleware: [new <span class="type">SkillMiddleware</span>(skills)], <span class="cmt">// 技能挂载（索引进 systemPrompt + load_skill 注册）</span>
 });
 <span class="cmt">// 示例 11 场景 5 真机断言：真模型先 load_skill 拿到周报格式，</span>
 <span class="cmt">// 再用 MCP 的 add 工具算 1789+2341，输出符合技能规范的周报（含 4130）</span></code></pre></div>
@@ -2033,7 +2033,7 @@ description: 公司周报格式规范：以【周报】开头、含"本周要点
           <tbody>
             <tr><td class="first"><code>loadSkills(dir)</code></td><td>扫描 &lt;dir&gt;/&lt;skill&gt;/SKILL.md 加载技能（frontmatter 简单键值）</td></tr>
             <tr><td class="first"><code>Skill</code></td><td>技能契约：name / description / instructions / dir?</td></tr>
-            <tr><td class="first"><code>AgentConfig.skills</code></td><td>自动接线：技能索引追加 systemPrompt + 注册 load_skill 工具</td></tr>
+            <tr><td class="first"><code>new SkillMiddleware(skills)</code></td><td>挂载即接线：技能索引追加 systemPrompt + 注册 load_skill 工具</td></tr>
             <tr><td class="first"><code>createSkillTools(skills)</code> / <code>skillsGuide(skills)</code></td><td>手动组合用：load_skill 工具 / 技能索引文本</td></tr>
             <tr><td class="first"><code>createMcpTools(options)</code></td><td>MCP 服务器 → Tool[]；type = "stdio"（command/args/env）或 "http"（url/headers）；另支持 prefix / timeoutMs / onProgress / resourceTool / onToolsChanged</td></tr>
             <tr><td class="first"><code>McpToolsBundle</code></td><td>{ serverInfo, capabilities, tools, refresh(), listResources(), readResource(uri), listPrompts(), getPrompt(name, args), close() }；进程退出前 close() 收口</td></tr>

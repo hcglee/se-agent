@@ -161,7 +161,7 @@ const agent = new SEAgent({
   systemPrompt: "涉及周报格式先加载周报技能；任何算术必须调用 add 工具，禁止心算。",
   model,
   tools: [...mcp.tools, localCalc], // MCP 工具 + 本地工具
-  skills,                           // 技能
+  middleware: [new SkillMiddleware(skills)], // 技能挂载（索引进 systemPrompt + load_skill 注册）
 });
 ```
 
@@ -183,7 +183,7 @@ npm run demo:11
 自动回包、progress 上报、annotations 透传、list_changed 动态刷新、resources/prompts、
 取消传播，fixture 服务器 [mcp-demo-server.mjs](../../examples/mcp-demo-server.mjs)）、
 本地 HTTP MCP（会话过期自动重 init + outputSchema 契约检查）、技能加载与回列、
-skills 自动接线断言（索引进 systemPrompt、正文经工具进对话）；真机——技能 × MCP 组合
+SkillMiddleware 显式挂载断言（索引进 systemPrompt、正文经工具进对话）；真机——技能 × MCP 组合
 （内置 3 次重试）。
 
 ## 5. API 速查
@@ -192,12 +192,11 @@ skills 自动接线断言（索引进 systemPrompt、正文经工具进对话）
 |---|---|
 | `loadSkills(dir)` | 扫描 `<dir>/<skill>/SKILL.md` 加载技能（frontmatter 简单键值） |
 | `Skill` | 技能契约：`name` / `description` / `instructions` / `dir?`（`core/types/skill.ts`） |
-| `AgentConfig.skills` | 自动接线：技能索引追加 systemPrompt + 注册 `load_skill` 工具 |
+| `new SkillMiddleware(skills)` | 挂载即接线：技能索引追加 systemPrompt + 注册 `load_skill` 工具 |
 | `createSkillTools(skills)` | 手动组合用：`load_skill` 工具（命中注入正文与附带文件清单） |
 | `skillsGuide(skills)` | 技能索引文本（手动追加 systemPrompt 用） |
 | `createMcpTools(options)` | MCP 服务器 → `Tool[]`；`options.type` = `"stdio"`（command/args/env/stderr）或 `"http"`（url/headers）；另支持 `prefix` / `timeoutMs` / `onProgress`（进度回调）/ `resourceTool`（注册 mcp_read_resource）/ `onToolsChanged`（list_changed 刷新回调） |
 | `McpToolsBundle` | `{ serverInfo, capabilities, tools, refresh(), listResources(), readResource(uri), listPrompts(), getPrompt(name, args), close() }`；进程退出前 `close()` 收口 |
-| `McpToolsBundle` | `{ tools, serverInfo, close() }`；进程退出前 `close()` 收口 |
 | `LOAD_SKILL_TOOL` | 技能工具名常量（`"load_skill"`） |
 
 完整可运行示例：[examples/11-skills-mcp.ts](../../examples/11-skills-mcp.ts)（`npm run demo:11`）。

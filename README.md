@@ -16,7 +16,7 @@ Chat Completions 服务商。
 | 能力 | 一句话 |
 |---|---|
 | 协议自研 | LLM 线上协议（SSE 解析器 / 线上协议映射）全手写；内核零依赖，适配器唯一入口 |
-| 一切皆事件 | 24 类事件（消费侧 `instanceof` 判别、字段强类型）+ EventBus 汇聚成委派树；`await run` 取结果 / `for await` 观测互不干扰；可序列化错误摘要（status/retryable）、结构化告警 `warnings`、中断半成品 `partialOutput`、事件溢出自动落盘 + `seq` + `run.from(seq)` 断点重放（SSE 断线无缝续传） |
+| 一切皆事件 | 23 类事件子类（消费侧 `instanceof` 判别、字段强类型）+ EventBus 汇聚成委派树；`await run` 取结果 / `for await` 观测互不干扰；可序列化错误摘要（status/retryable）、结构化告警 `warnings`、中断半成品 `partialOutput`、事件溢出自动落盘 + `seq` + `run.from(seq)` 断点重放（SSE 断线无缝续传） |
 | 工具系统 | zod 声明（`createTool`，装饰器风格 `@tool` + `collectTools`）、并行执行、权限管控、审批挂起恢复（LangGraph interrupt 语义）、后台任务、**流式工具**（`execute` 返回 AsyncGenerator → 逐块 `tool_result_delta`） |
 | 运行中控制 | abort / interrupt / inject（随时插话）/ resume（任意点挂起原语）/ 心跳保活 |
 | 会话持久化 | `JsonFileStore` 会话记忆与 run 记录分文件增量落盘（每 run 一文件、缺省永不裁剪可从任意 run 回放；`RunRetentionPolicy` 端口自定义清理，内置 `keepLastRuns`）+ 原子写；挂起快照跨进程恢复（进程重启接续）；同会话串行排队（`serializeSameSession`） |
@@ -36,7 +36,7 @@ se-agent 按 **"Agent = Model + Harness"** 的世界观设计：模型冻结，�
 
 | 阶段 | 目标 | 关键内容 |
 |---|---|---|
-| **NOW** | 把已有能力打磨到生产可用 | **当前的全部焦点**：薄内核 + 20 类事件、工具/记忆/技能/结构化输出/HITL、Team/Org/Super-agent 组合层 |
+| **NOW** | 把已有能力打磨到生产可用 | **当前的全部焦点**：薄内核 + 23 类事件、工具/记忆/技能/结构化输出/HITL、Team/Org/Super-agent 组合层 |
 | **NEXT** | Harness 成为可实验的对象 | HarnessProfile（harness 组件文件化、可序列化）、Probe fork（同输入 × 多 harness 并行对照、事件流留证）、Propose–Probe–Compose 改进管线（用 Team/Org 表达） |
 | **BEYOND** | 改进改进过程本身 | Harness Improvement Library（采纳的 harness + 改进经验，跨任务迁移）；两级递归；安全闸：行为对比 ≠ 正确性，产出必须过 HITL 审批，不自动晋升 |
 
@@ -108,7 +108,7 @@ console.log(result.output);
 | `npm run demo:10` | 子 Agent 委派树 + Plan-Execute（编排 e2e） |
 | `npm run demo:11` | 技能（Skill）+ MCP 工具接入 |
 | `npm run demo:12` | 异构子 Agent（其他框架 / 远端 HTTP agent 接入委派树） |
-| `npm run demo:13` | 能力收敛示范中间件（Todo / KnowledgeBase）+ skills 糖 / 显式记忆中间件等价性回归 |
+| `npm run demo:13` | 能力收敛示范中间件（Todo / Knowledge）+ 一切皆中间件等价性回归（SkillMiddleware 显式挂载与记忆中间件同源） |
 | `npm run demo:14` | 薄内核端口证明：流式工具 / 护栏 / 循环内压缩 / userId 外部记忆端口（含真机流式工具） |
 | `npm run demo:15` | OTel 零依赖 OTLP/HTTP exporter（span 关联离线断言） |
 | `npm run demo:16` | Agent Team 智能体团队：转写本会议 / 发言策略 / 终止谓词 / supervisor 三层委派树 + 真机三方会议 |
@@ -133,7 +133,7 @@ src/
 ├── mcp/             createMcpTools（官方 @modelcontextprotocol/sdk 客户端 + 薄适配层）
 ├── a2a/             A2A 协议互操作（官方 @a2a-js/sdk：serveA2a 暴露 / createA2aAgent 消费，零内核改动）
 ├── persistence/     JsonFileStore（会话记忆 + 每 run 一文件，原子写）
-├── middleware/      内置扩展中间件：skill / background-task / memory + 示范 todo / knowledge（retry 在 observability）
+├── middleware/      内置扩展中间件：memory / skill / background-task / todo / knowledge / structured-output / guardrail / compaction / retry / inject
 ├── team/            Agent Team + 组织树：会议（转写本/发言策略/终止谓词）与层级委派（@点名/追问再派），零内核改动
 ├── superagent/      Super-agent（DeepSeek 核心域）：Router/Worker 双层、Trigger/Thread/Eval 两级过滤、Ticket+Mandate 复活、订阅直通，零内核改动
 ├── runtime/         Runner（唯一状态机）/ Agent / ReAct + PlanExecute 策略

@@ -116,10 +116,10 @@ const result2 = await run2;                                 // status === "cance
 示例 01 的 Part C 演示深度思考开关（`RunOptions.providerOptions` 透传），属于模型接入主题，
 见 [02 接入模型](./02-model.md) 第 4 节（4.4 真机验证）。
 
-## 3. SEEvent 类体系：基类字段 + 20 个子类
+## 3. SEEvent 类体系：基类字段 + 23 个子类
 
 事件定义在 [src/core/types/events.ts](../../src/core/types/events.ts)：`SEEvent` 基类只承载
-基座字段与 `type` 事件名，20 个子类各自承载业务字段。Runner 内部发射的是纯数据
+基座字段与 `type` 事件名，23 个子类各自承载业务字段。Runner 内部发射的是纯数据
 `SeedEvent` 联合，在 emit 边界经穷尽 switch（`toEvent`）统一构造为类实例并填充基座字段——
 漏掉任何一种事件，TypeScript 编译直接报错，保证子类体系与内核同步。
 
