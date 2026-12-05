@@ -321,8 +321,9 @@ permission 的完整决策表与拒绝反馈语义见 [03 工具与 ReAct](./03-
 
 框架的扩展能力按判据收敛成三个层：**横切请求/工具数据流的 → 中间件**、**改变循环
 形状的 → 策略**、**状态机与运行中控制的 → 内核**。据此，内置扩展（技能 / 后台任务 /
-记忆）全部重写为中间件，`AgentConfig.skills / backgroundTasks / memory` 只是"组装
-内置中间件"的**声明式糖**（SEAgent 装配时展开为 `middleware: [...用户, ...内置]`，
+记忆）全部重写为中间件，`AgentConfig.skills / backgroundTasks` 只是"组装
+内置中间件"的**声明式糖**——记忆无糖，经 `createMemoryMiddleware` 显式挂载
+（SEAgent 装配时展开为 `middleware: [...用户, ...内置]`，
 用户层在外保证重试/包裹能覆盖内置行为）。Runner 里已不存在对这些能力的感知。
 
 **加功能 = 写一个中间件 + 加载**：要加知识库就加载 [KnowledgeBaseMiddleware](../../src/middleware/knowledge-middleware.ts)（RAG 自动注入 + knowledge_search 工具），要加 todo
@@ -333,7 +334,7 @@ permission 的完整决策表与拒绝反馈语义见 [03 工具与 ReAct](./03-
 |---|---|---|
 | `createSkillMiddleware(skills)` | `config.skills` | `tools` 声明 `load_skill`；每次 run 首次请求把技能索引追加进 system |
 | `createBackgroundTaskMiddleware(manager)` | `config.backgroundTasks` | `tools` 声明 `task_status/task_wait`；首次请求追加后台任务指引 |
-| `createMemoryMiddleware(memory)` | `config.memory` | `onRun` 前段 load / 后段用 `scope.messages` 落账；每次请求把跨 run 历史垫在 system 之后（见下） |
+| `createMemoryMiddleware(memory)` | `middleware` 数组显式挂载（唯一接入方式） | `onRun` 前段 load / 后段用 `scope.messages` 落账；每次请求把跨 run 历史垫在 system 之后（见下） |
 | `createTodoMiddleware()` | —（示范） | todo 工具 + 每步注入当前清单（完成态实时同步） |
 | `createKnowledgeMiddleware({ documents })` | —（示范） | RAG 自动注入 + `knowledge_search` 工具（hashEmbedding 离线确定性） |
 | `createStructuredOutputMiddleware(schema)` | `RunOptions.schema`（run 级） | 虚拟工具注入 + `tool_choice` 强制 + 解析回填 `structuredOutput`（机制见 [08 结构化输出](./08-structured-output.md) 第 3 节） |
@@ -390,7 +391,7 @@ const withTools: AgentMiddleware = {
 | `LLMCallScope` / `next(patch?: { request? })` | LLM 级作用域；短路须自行产出 `scope.response` |
 | `ActingScope` / `next(patch?: { calls? })` | 工具批次作用域；不建议完全短路（消息成对回填） |
 | `retryMiddleware(opts?)` | 内置指数退避重试：429/5xx/网络失败；取消不重试 |
-| `createSkillMiddleware / createBackgroundTaskMiddleware / createMemoryMiddleware` | 内置扩展中间件（AgentConfig 同名字段 = 组装它们的糖） |
+| `createSkillMiddleware / createBackgroundTaskMiddleware` | 内置扩展中间件（`config.skills` / `config.backgroundTasks` = 组装它们的糖）；记忆无糖，`createMemoryMiddleware` 显式挂载 |
 | `createTodoMiddleware / createKnowledgeMiddleware` | 示范中间件：加 todo 模式 / 加知识库 = 加载一个中间件 |
 | `appendToSystem(request, text)` / `injectAfterSystem(request, history)` | 指引注入 / 历史注入助手（system 居首保证） |
 | `scope.error` | 各阶段自留的异常记录位（重试/审计用） |

@@ -49,13 +49,16 @@ Source（部署侧事件流）
 
 ```ts
 import { SEAgent, BufferMemory, createSuperAgent } from "../src/index.js";
+import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
 
 const sa = createSuperAgent({
   name: "研发值班",
   router: new SEAgent({ name: "路由", systemPrompt: "你只研判事件、决定是否开立工单，绝不执行修复。",
-                        model: lightModel, memory: new BufferMemory() }),   // 轻量模型
+                        model: lightModel,
+                        middleware: [createMemoryMiddleware(new BufferMemory())] }),  // 轻量模型
   worker: new SEAgent({ name: "工程师", systemPrompt: "你是执行工程师…",
-                        model: strongModel, memory: new BufferMemory(), tools: [...] }), // 强模型
+                        model: strongModel, tools: [...],
+                        middleware: [createMemoryMiddleware(new BufferMemory())] }), // 强模型
   policy: { version: "v1", gate: (t) => (t.actor === "ci-bot" ? false : true) },
   onReply: (r) => imReply(r.threadKey, r.text),   // Channel 写回（缺省只落账）
 });

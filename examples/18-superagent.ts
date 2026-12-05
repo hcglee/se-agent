@@ -27,6 +27,7 @@ import {
 } from "../src/index.js";
 import { createModel } from "../src/protocol/chat-provider.js";
 import type { EvalRecord, Reply, RunStatus, SuperAgent, Ticket, TokenUsage } from "../src/index.js";
+import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
 import type { AgentLike, AgentRun, AgentRunResult, RunOptions } from "../src/core/types/run.js";
 import type { LLMRequest, LLMResponse, Model } from "../src/core/types/llm.js";
 import type { SEEvent } from "../src/core/types/events.js";
@@ -402,7 +403,7 @@ async function scene4(): Promise<void> {
         name: "值班工程师",
         systemPrompt: "你是值班执行工程师。根据交办任务（或原始任务与新消息）给出简短的诊断与修复说明，不超过 80 字。",
         model: makeModel(),
-        memory: new BufferMemory(),
+        middleware: [createMemoryMiddleware(new BufferMemory())],
         logger: silentLogger,
         maxSteps: 3,
       });
@@ -473,7 +474,7 @@ async function scene5(): Promise<void> {
     name: "执行",
     systemPrompt: "你是执行工程师。",
     model,
-    memory: new BufferMemory(),
+    middleware: [createMemoryMiddleware(new BufferMemory())],
     logger: silentLogger,
   });
   const sa = createSuperAgent({

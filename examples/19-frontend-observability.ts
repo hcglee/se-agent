@@ -32,6 +32,7 @@ import {
 import { createModel } from "../src/protocol/chat-provider.js";
 import type { LLMRequest, LLMResponse, Model } from "../src/core/types/llm.js";
 import type { SEEvent } from "../src/core/types/events.js";
+import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`断言失败：${msg}`);
@@ -194,7 +195,7 @@ async function runSuperScene(broadcast: (layer: string, ev: SEEvent) => void): P
       ],
       workerSeen,
     ),
-    memory: new BufferMemory(),
+    middleware: [createMemoryMiddleware(new BufferMemory())],
     logger: silentLogger,
   });
   const router = REAL

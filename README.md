@@ -108,7 +108,7 @@ console.log(result.output);
 | `npm run demo:10` | 子 Agent 委派树 + Plan-Execute（编排 e2e） |
 | `npm run demo:11` | 技能（Skill）+ MCP 工具接入 |
 | `npm run demo:12` | 异构子 Agent（其他框架 / 远端 HTTP agent 接入委派树） |
-| `npm run demo:13` | 能力收敛示范中间件（Todo / KnowledgeBase）+ skills/memory 糖等价性回归 |
+| `npm run demo:13` | 能力收敛示范中间件（Todo / KnowledgeBase）+ skills 糖 / 显式记忆中间件等价性回归 |
 | `npm run demo:14` | 薄内核端口证明：流式工具 / 护栏 / 循环内压缩 / userId 外部记忆端口（含真机流式工具） |
 | `npm run demo:15` | OTel 零依赖 OTLP/HTTP exporter（span 关联离线断言） |
 | `npm run demo:16` | Agent Team 智能体团队：转写本会议 / 发言策略 / 终止谓词 / supervisor 三层委派树 + 真机三方会议 |

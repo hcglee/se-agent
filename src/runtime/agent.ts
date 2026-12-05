@@ -16,7 +16,6 @@ import { ToolRegistryImpl } from "../tools/registry.js";
 import { createTaskTools } from "../tools/task-tools.js";
 import { createSkillMiddleware } from "../middleware/skill-middleware.js";
 import { createBackgroundTaskMiddleware } from "../middleware/background-task-middleware.js";
-import { createMemoryMiddleware } from "../middleware/memory-middleware.js";
 import type { BackgroundTaskInfo } from "./background-tasks.js";
 import { BackgroundTaskManager } from "./background-tasks.js";
 import {
@@ -41,10 +40,10 @@ export class SEAgent {
   constructor(public readonly config: AgentConfig) {
     this.name = config.name;
     const bgEnabled = config.backgroundTasks ?? false;
-    // 能力收敛（Step7）：内置扩展全部实现为中间件，Config 字段只是组装内置中间件的糖。
+    // 能力收敛（Step7）：内置扩展全部实现为中间件。记忆经 createMemoryMiddleware 显式
+    // 接入（AgentConfig 不再有 memory 糖）；skills / backgroundTasks 保留组装糖。
     // 用户中间件在外层（洋葱外→内：用户 → 内置扩展 → 内核），保证用户包裹/重试覆盖内置行为。
     const extras: AgentMiddleware[] = [];
-    if (config.memory) extras.push(createMemoryMiddleware(config.memory));
     if (bgEnabled) extras.push(createBackgroundTaskMiddleware(this.backgroundTasks));
     const skills = config.skills ?? [];
     if (skills.length) extras.push(createSkillMiddleware(skills));

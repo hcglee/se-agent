@@ -9,7 +9,6 @@ import type {
 } from "./llm.js";
 import type { ContentPart } from "./content.js";
 import type { Tool, ToolRegistry, ToolResult } from "./tool.js";
-import type { Memory } from "./memory.js";
 import type { Skill } from "./skill.js";
 import type { AgentMiddleware } from "./middleware.js";
 import type { EventBus, Logger } from "./observability.js";
@@ -118,7 +117,6 @@ export interface AgentConfig {
    */
   model: Model;
   tools?: Tool[];
-  memory?: Memory;
   /**
    * 技能包（可选）：注册后自动注入 load_skill 工具并在 systemPrompt 末尾追加技能索引
    * （沿用 backgroundTasks 的"提示词与工具 description 双重说明"模式）——模型按需

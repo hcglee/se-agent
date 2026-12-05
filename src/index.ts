@@ -78,7 +78,7 @@ export type {
   ToolPermissionDecision,
 } from "./core/types/tool.js";
 
-// ---------- 内置中间件（能力收敛：AgentConfig 对应字段只是这些工厂的声明式糖） ----------
+// ---------- 内置中间件（能力收敛：skills / backgroundTasks 是组装糖；记忆经 createMemoryMiddleware 显式挂载） ----------
 export { createSkillMiddleware } from "./middleware/skill-middleware.js";
 export { createBackgroundTaskMiddleware } from "./middleware/background-task-middleware.js";
 export { createMemoryMiddleware } from "./middleware/memory-middleware.js";

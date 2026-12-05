@@ -14,6 +14,7 @@ import { silentLogger } from "../src/observability/logger.js";
 import { SEAgent } from "../src/runtime/agent.js";
 import { createTodoMiddleware } from "../src/middleware/todo-middleware.js";
 import { createKnowledgeMiddleware } from "../src/middleware/knowledge-middleware.js";
+import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
 import type { LLMRequest, LLMResponse, Model } from "../src/core/types/llm.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -124,7 +125,8 @@ async function scene2(): Promise<void> {
 }
 
 async function scene3(): Promise<void> {
-  // 收敛等价性：config.skills / config.memory 糖 = 内置中间件（AgentConfig 字段语义不变）
+  // 收敛等价性：config.skills 糖与显式挂载的记忆中间件同源（内置扩展都是中间件；
+  // 记忆不再有 config 糖，统一经 createMemoryMiddleware 接入）
   const seen = { requests: [] as LLMRequest[] };
   let appended: string[] = [];
   const agent = new SEAgent({
@@ -146,15 +148,17 @@ async function scene3(): Promise<void> {
         dir: "/tmp/se-agent-demo-skills/weekly-report",
       },
     ],
-    memory: {
-      async load() {
-        return [];
-      },
-      async append(_ctx, messages) {
-        appended = messages.map((m) => `${m.role}:${String(m.content).slice(0, 30)}`);
-      },
-      async clear() {},
-    },
+    middleware: [
+      createMemoryMiddleware({
+        async load() {
+          return [];
+        },
+        async append(_ctx, messages) {
+          appended = messages.map((m) => `${m.role}:${String(m.content).slice(0, 30)}`);
+        },
+        async clear() {},
+      }),
+    ],
     logger: silentLogger,
   });
   await runWith(agent, "第一轮输入（收敛回归）");
@@ -164,7 +168,7 @@ async function scene3(): Promise<void> {
   assert(systemOf(seen.requests[2]).includes("load_skill") && systemOf(seen.requests[2]).includes("weekly-report"), "场景 3 技能索引未注入");
   assert(seen.requests[0].tools?.some((t) => t.name === "load_skill") === true, "场景 3 load_skill 未注册");
   assert(out2.includes("上一轮"), `场景 3 输出 ${out2}`);
-  console.log("✅ 场景 3（离线）收敛等价性：skills/memory 糖与内置中间件同源（记忆增量含 user 输入）");
+  console.log("✅ 场景 3（离线）收敛等价性：skills 糖与显式记忆中间件同源（记忆增量含 user 输入）");
 }
 
 async function scene4(): Promise<void> {
