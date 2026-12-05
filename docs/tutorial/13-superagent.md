@@ -48,17 +48,16 @@ Source（部署侧事件流）
 ## 2. 最小可用
 
 ```ts
-import { SEAgent, BufferMemory, createSuperAgent } from "../src/index.js";
-import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
+import { SEAgent, MemoryMiddleware, createSuperAgent } from "../src/index.js";
 
 const sa = createSuperAgent({
   name: "研发值班",
   router: new SEAgent({ name: "路由", systemPrompt: "你只研判事件、决定是否开立工单，绝不执行修复。",
                         model: lightModel,
-                        middleware: [new MemoryMiddleware(new BufferMemory())] }),  // 轻量模型
+                        middleware: [new MemoryMiddleware()] }),  // 轻量模型
   worker: new SEAgent({ name: "工程师", systemPrompt: "你是执行工程师…",
                         model: strongModel, tools: [...],
-                        middleware: [new MemoryMiddleware(new BufferMemory())] }), // 强模型
+                        middleware: [new MemoryMiddleware()] }), // 强模型
   policy: { version: "v1", gate: (t) => (t.actor === "ci-bot" ? false : true) },
   onReply: (r) => imReply(r.threadKey, r.text),   // Channel 写回（缺省只落账）
 });
@@ -134,7 +133,7 @@ paused·max_steps→blocked / failed→failed / 其余→dropped；`toReport` �
 
 落到实现上有两条硬约束（曾经都是缺陷形态，已修复并以示例 18 场景 5 断言防回归）：
 
-1. **Memory 按会话分桶**：[BufferMemory](../../src/memory/buffer-memory.ts) 的历史按
+1. **记忆按会话分桶**：[记忆中间件](../../src/middleware/memory-middleware.ts)的历史按
    `sessionId` 严格隔离——无 store 时多会话各自成桶，跨会话零串扰；store 背书时桶以落盘
    历史为准（跨进程语义不变）。修复前是单个共享数组：并发双工单会互相看到对方全部对话。
 2. **中间件视图按 run 隔离**：memory 中间件的注入历史按 `runId` 建视图、run 收场即清理
@@ -145,7 +144,7 @@ paused·max_steps→blocked / failed→failed / 其余→dropped；`toReport` �
 已知取舍（登记不解决）：**Router 长程记忆无界增长**——常驻会话累积每次研判输入
 （事件批次 + 线程快照），事件量大时上下文膨胀、跨线程细节混入；官方原文同样把
 "Router 如何随任务规模扩展"列为未解决问题，缓解方式是给 Router 配
-[压缩中间件](./09-memory-rag.md)（现有能力，组合层默认不配置）；**Team 转写本全量
+[压缩中间件](./09-memory.md)（现有能力，组合层默认不配置）；**Team 转写本全量
 序列化**——每轮输入随轮数线性膨胀（`maxRounds` 默认 8 兜底）；**复活输入自包含**——
 "原始任务 + 新消息"对有记忆的 Worker 略冗余，但它是无状态 Worker（ForeignAgent/
 远端 HTTP agent）能续跑的必要兜底。

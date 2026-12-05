@@ -23,7 +23,6 @@ import {
   createOrg,
   createSuperAgent,
   SEAgent,
-  BufferMemory,
   silentLogger,
   SECustomEvent,
   type TeamMember,
@@ -195,7 +194,7 @@ async function runSuperScene(broadcast: (layer: string, ev: SEEvent) => void): P
       ],
       workerSeen,
     ),
-    middleware: [new MemoryMiddleware(new BufferMemory())],
+    middleware: [new MemoryMiddleware()],
     logger: silentLogger,
   });
   const router = REAL
@@ -235,7 +234,7 @@ async function runSuperScene(broadcast: (layer: string, ev: SEEvent) => void): P
       : dispositions.includes("eval-queued") && dispositions.includes("fanned-out") && dispositions.includes("resumed"),
     `Super 处置 ${dispositions.join(",")}`,
   );
-  // 复活轮记忆接续：第二轮请求历史须含首轮汇报（BufferMemory 会话分桶；直通注入进的是
+  // 复活轮记忆接续：第二轮请求历史须含首轮汇报（记忆中间件会话分桶；直通注入进的是
   // 运行中会话的内核 inject，不落请求记录，由处置事件 fanned-out 佐证直通路径已触发）
   if (!REAL) {
     assert(workerSeen.requests.some((r) => r.messages.some((m) => m.role === "assistant" && JSON.stringify(m.content).includes("已定位"))), "Super 复活轮未接续首轮记忆");

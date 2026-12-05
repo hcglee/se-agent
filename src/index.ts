@@ -84,6 +84,7 @@ export type {
 export { SkillMiddleware } from "./middleware/skill-middleware.js";
 export { BackgroundTaskMiddleware } from "./middleware/background-task-middleware.js";
 export { MemoryMiddleware } from "./middleware/memory-middleware.js";
+export type { MemoryMiddlewareOptions, CompressionConfig } from "./middleware/memory-middleware.js";
 export { TodoMiddleware } from "./middleware/todo-middleware.js";
 export type { TodoItem } from "./middleware/todo-middleware.js";
 export { KnowledgeMiddleware } from "./middleware/knowledge-middleware.js";
@@ -164,17 +165,12 @@ export type {
   Disposition,
 } from "./superagent/domain.js";
 
-// ---------- 记忆 ----------
-export { BufferMemory } from "./memory/buffer-memory.js";
-export type { BufferMemoryOptions, CompressionConfig } from "./memory/buffer-memory.js";
+// ---------- 记忆（一切皆中间件：无独立组件层——对话记忆/压缩内聚在 MemoryMiddleware，RAG 统一 KnowledgeMiddleware） ----------
 export { TruncateCompressor, SummarizeCompressor } from "./memory/compressors.js"; // MemoryCompressor 参考实现
-export { VectorMemory } from "./memory/vector/vector-memory.js";
-export type { VectorMemoryOptions } from "./memory/vector/vector-memory.js";
 export { InMemoryVectorStore } from "./memory/vector/in-memory-store.js";
 export { hashEmbedding } from "./memory/vector/embedding.js";
 export { cosineSimilarity } from "./memory/vector/cosine.js";
-export { composeMemories } from "./memory/compose.js";
-export type { Memory, MemoryCompressor, CompressionOutcome, VectorStore, VectorItem, VectorSearchHit } from "./core/types/memory.js";
+export type { MemoryCompressor, CompressionOutcome, VectorStore, VectorItem, VectorSearchHit } from "./core/types/memory.js";
 
 // ---------- 持久化 ----------
 export { JsonFileStore } from "./persistence/json-file-store.js";

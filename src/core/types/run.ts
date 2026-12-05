@@ -32,7 +32,7 @@ export interface RunContext {
   depth: number;
   signal: AbortSignal;
   logger: Logger;
-  /** 本次 run 的用户输入（VectorMemory 检索用） */
+  /** 本次 run 的用户输入（RAG 检索用） */
   input?: string;
   /** 指令模板变量（字符串）：strategy 用它做 {{key}} 替换，会进 prompt——给模型看的数据面 */
   vars?: Record<string, string>;

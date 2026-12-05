@@ -19,7 +19,6 @@
  */
 import {
   SEAgent,
-  BufferMemory,
   createSuperAgent,
   silentLogger,
   SECustomEvent,
@@ -403,7 +402,7 @@ async function scene4(): Promise<void> {
         name: "值班工程师",
         systemPrompt: "你是值班执行工程师。根据交办任务（或原始任务与新消息）给出简短的诊断与修复说明，不超过 80 字。",
         model: makeModel(),
-        middleware: [new MemoryMiddleware(new BufferMemory())],
+        middleware: [new MemoryMiddleware()],
         logger: silentLogger,
         maxSteps: 3,
       });
@@ -458,7 +457,7 @@ async function scene4(): Promise<void> {
 // ---------- 场景 5（离线）：同一 Worker 实例并发多会话——记忆零串扰 + 复活接续 ----------
 
 async function scene5(): Promise<void> {
-  // Worker = 真实 SEAgent + BufferMemory（无 store）+ fake 模型：记录每次请求消息。
+  // Worker = 真实 SEAgent + 记忆中间件（无 store）+ fake 模型：记录每次请求消息。
   // 组合层常态 = 一个 Worker AgentLike 服务多个 ticket 会话（并发）——记忆必须按会话分桶
   const requests: LLMRequest[] = [];
   const model: Model = {
@@ -474,7 +473,7 @@ async function scene5(): Promise<void> {
     name: "执行",
     systemPrompt: "你是执行工程师。",
     model,
-    middleware: [new MemoryMiddleware(new BufferMemory())],
+    middleware: [new MemoryMiddleware()],
     logger: silentLogger,
   });
   const sa = createSuperAgent({
@@ -518,7 +517,7 @@ async function scene5(): Promise<void> {
   assert(tA.reports.length === 2 && tB.reports.length === 1, `场景 5 汇报轮次 ${tA.reports.length}/${tB.reports.length}`);
   assert(tA.status === "ended" && tA.endReason === "completed" && tB.status === "ended", `场景 5 收场 ${tA.status}/${tB.status}`);
   await sa.close();
-  console.log("✅ 场景 5（离线）同一 Worker 实例并发双工单记忆零串扰 + 复活轮记忆接续（BufferMemory 会话分桶）");
+  console.log("✅ 场景 5（离线）同一 Worker 实例并发双工单记忆零串扰 + 复活轮记忆接续（记忆中间件会话分桶）");
 }
 
 // ---------- 入口 ----------

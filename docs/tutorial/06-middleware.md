@@ -333,7 +333,7 @@ permission 的完整决策表与拒绝反馈语义见 [03 工具与 ReAct](./03-
 
 | 中间件 | 挂载方式 | 做什么 |
 |---|---|---|
-| `new MemoryMiddleware(memory)` | `middleware` 数组 | `onRun` 前段 load / 后段用 `scope.messages` 落账；每次请求把跨 run 历史垫在 system 之后（见下） |
+| `new MemoryMiddleware({ store?, compression? })` | `middleware` 数组 | 内置对话记忆（参考实现）：会话分桶 + store 背书跨进程 + 超限压缩；`onRun` 前段 load / 后段用 `scope.messages` 落账；每次请求把跨 run 历史垫在 system 之后（见下） |
 | `new SkillMiddleware(skills)` | `middleware` 数组 | `tools` 声明 `load_skill`；每次 run 首次请求把技能索引追加进 system |
 | `new BackgroundTaskMiddleware(thresholdMs?)` | `middleware` 数组 | `tools` 声明 `task_status/task_wait`；首次请求追加后台任务指引；实例自持任务表（跨 run 存活），Agent 装配期 `instanceof` 发现接线 |
 | `new TodoMiddleware()` | `middleware` 数组（示范） | todo 工具 + 每步注入当前清单（完成态实时同步） |

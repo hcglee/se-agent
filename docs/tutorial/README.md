@@ -66,7 +66,8 @@ core/types     纯类型契约层：run / llm / tool / middleware / events / sto
                content / memory / observability —— 零内部依赖（不引用 core 之外任何模块）
    ↑
 能力层          protocol（协议）/ observability（日志·事件总线）/ tools（createTool·注册表）/
-               middleware（retry 等）/ strategies（ReAct 等）/ memory·persistence（契约在 core/types）
+               middleware（retry 等）/ strategies（ReAct 等）/ persistence（契约在 core/types）/
+               memory（压缩器与向量原语）
    ↑
 runtime        agent（SEAgent 装配）+ runner（RunEngine 状态机）—— 唯一允许引用全部层的层
 ```
@@ -89,12 +90,12 @@ runtime        agent（SEAgent 装配）+ runner（RunEngine 状态机）—— 
 | 运行控制 | `abort` 立即取消 / `interrupt` 步骤边界优雅暂停 / `inject` 不中断插话 / `resume` 向挂起点投数据 | [04 流式与事件](./04-streaming-events.md) |
 | 心跳事件 | 通道静默（长任务执行/挂起等待/慢响应）达到 `heartbeatInterval`（默认 15 秒）发 `heartbeat` 保活事件 | [04 流式与事件](./04-streaming-events.md) |
 | 挂起与恢复 | 工具/中间件内 `ctx.suspend()` 任意点暂停等外部数据：进程内 `run.resume(id, data)` 或持久化 `agent.resumeRun(sessionId, data)`（LangGraph interrupt 语义）；配置 `SessionStore` 后挂起状态落盘，进程重启可跨进程恢复 | [03 工具与 ReAct 循环](./03-tools-react.md) |
-| 记忆 | `Memory` 接口（load 注入 / append 存增量）：`BufferMemory` 对话记忆（SessionStore 背书跨进程 + 压缩：超限触发、tool_call/tool_result 配对不拆散、可选摘要注入）、`VectorMemory` 知识注入 RAG（InMemoryVectorStore + hashEmbedding，embed/向量库可替换）、`knowledge_search` 工具（模型主动检索）、`composeMemories` 多记忆组合；**外部记忆端口**（`userId` 寻址 KV 模式，内置实现均为参考实现） | [09 记忆](./09-memory.md) |
+| 记忆 | **记忆 = 中间件**：`MemoryMiddleware` 对话记忆（会话分桶多会话零串扰 + SessionStore 背书跨进程 + 压缩：超限触发、tool_call/tool_result 配对不拆散、可选摘要注入 + `MemoryCompressor` 端口 + `memory_compacted` 可观测事件）、`KnowledgeMiddleware` 知识注入 RAG（自动注入 + `knowledge_search` 工具，InMemoryVectorStore + hashEmbedding，embed/向量库可替换）、多记忆组合 = 多中间件挂载；**自定义记忆中间件**（四段式配方 + `userId` 寻址，接入 Redis/Mem0 等） | [09 记忆](./09-memory.md) |
 | 子 Agent 委派 | `createAgentTool(子Agent)` 把子 Agent 变成工具：事件 parentRunId 成委派树（同 eventBus 汇聚）、父 abort 级联、depth 防递归、子任务挂起可按派生 sessionId resumeRun；**异构子 Agent**：`createForeignAgent`/`createRemoteAgent` 把任意 agent（其他框架、远端 HTTP）包装成 AgentLike 并转换成带 parentRunId 的框架事件；**A2A 互操作**：`serveA2a` 把本地 agent 标准化暴露给任何框架的 A2A 客户端、`createA2aAgent` 把远端 A2A agent（LangGraph/ADK/CrewAI…）接进委派树 | [10 编排](./10-orchestration.md) |
 | 编排策略 | `OrchestrationStrategy` 可插拔循环：内置 ReActStrategy 与 PlanExecuteStrategy（先规划后执行；state.data 阶段机 JSON-safe，挂起恢复断点续跑） | [10 编排](./10-orchestration.md) |
 | 智能体团队 | `createTeam`：多成员共享转写本（黑板）多轮会议——`turnPolicy` 发言策略（round_robin / selector 主持人选人 / custom）、`stopWhen` 终止谓词 + `maxRounds` 预算、turn 级流式（成员 token 事件进团队流）、`team_turn_completed` 轮次边界；团队自身是 AgentLike：`createTeamTool` 变工具（supervisor）、可嵌套、事件成树零内核改动 | [12 智能体团队与组织树](./12-agent-team.md) |
 | 组织树 | `createOrg`：主 Agent 声明式配置下属（父子/兄弟层级，类似公司组织架构），看名册 **@点名** 委派具体下属（**下属不是工具**）、追问再派、汇总答复；主管按 `sessionId` 接续对话记忆；部门可为 team/嵌套 org（集团-子公司）；`maxDelegations` 预算 + `org_delegation_completed` 落账事件 | [12 智能体团队与组织树](./12-agent-team.md) |
-| Super-agent | `createSuperAgent`：DeepSeek《Super-agent 设计探索》核心域的常驻事件驱动实体——Router/Worker 双层（Router 只研判分派不执行、Worker 隔离并发）、Trigger/Thread/Eval 两级过滤（程序 gate + 模型研判）、Ticket+Mandate（工单落账 + 复活）、订阅直通（线程事件程序注入 Worker 不经 Router）、结构化 Report + Channel 统一写回；记忆/上下文与单 Agent 的差异与单 Agent 分层对照（Router 常驻 / Worker 按票隔离 / BufferMemory 会话分桶）；`waitIdle`/`close` 忙闲收束，零内核改动 | [13 Super-agent](./13-superagent.md) |
+| Super-agent | `createSuperAgent`：DeepSeek《Super-agent 设计探索》核心域的常驻事件驱动实体——Router/Worker 双层（Router 只研判分派不执行、Worker 隔离并发）、Trigger/Thread/Eval 两级过滤（程序 gate + 模型研判）、Ticket+Mandate（工单落账 + 复活）、订阅直通（线程事件程序注入 Worker 不经 Router）、结构化 Report + Channel 统一写回；记忆/上下文与单 Agent 的差异与单 Agent 分层对照（Router 常驻 / Worker 按票隔离 / 记忆中间件会话分桶）；`waitIdle`/`close` 忙闲收束，零内核改动 | [13 Super-agent](./13-superagent.md) |
 | 技能（Skill） | `loadSkills(dir)` 扫描 SKILL.md；`new SkillMiddleware(skills)` 挂载即接线：索引常驻 systemPrompt、正文按需经 `load_skill` 注入（Agent Skills 约定，零 SDK） | [11 技能与 MCP](./11-skills-mcp.md) |
 | MCP 接入 | `createMcpTools` 基于**官方 @modelcontextprotocol/sdk**（stdio / Streamable HTTP 双传输，ping/取消/progress/会话重 init 内置）+ 薄适配层把远端工具转成框架 Tool；tools/list_changed 自动刷新、resources/prompts 收敛 | [11 技能与 MCP](./11-skills-mcp.md) |
 
@@ -112,7 +113,7 @@ runtime        agent（SEAgent 装配）+ runner（RunEngine 状态机）—— 
 | [06 中间件](./06-middleware.md) | 分阶段洋葱中间件（onRun / onLLMCall / onActing）、短路接管、`next(patch)` 覆盖、内置 retry、**能力收敛**（内置扩展都是中间件 + Todo/KnowledgeBase 示范中间件） |
 | [07 可观测性](./07-observability.md) | Logger、EventBus、TraceRecorder |
 | [08 结构化输出](./08-structured-output.md) | `RunOptions.schema`：JSON Schema 约束模型输出（AgentScope 同款方案；声明推荐用 zod → `z.toJSONSchema` 转换，结果用 `safeParse` 校验收窄） |
-| [09 记忆](./09-memory.md) | Memory 接口与 Runner 接线、BufferMemory（对话记忆 + SessionStore 背书 + 压缩）、VectorMemory（知识注入 RAG）、knowledge_search 工具、composeMemories 多记忆组合 |
+| [09 记忆](./09-memory.md) | 记忆 = 中间件：MemoryMiddleware（对话记忆 + SessionStore 背书 + 压缩 + MemoryCompressor 端口）、KnowledgeMiddleware（知识注入 RAG + knowledge_search 工具）、多记忆 = 多中间件挂载、自定义记忆中间件配方（userId 寻址） |
 | [10 编排](./10-orchestration.md) | 子 Agent 委派（AgentLike / createAgentTool：委派树、abort 级联、深度防护）、异构子 Agent（createForeignAgent / createRemoteAgent）、A2A 双向互操作（serveA2a / createA2aAgent）、PlanExecuteStrategy 先规划后执行、自定义策略 |
 | [11 技能与 MCP](./11-skills-mcp.md) | Skill 技能包（loadSkills / load_skill 按需注入 / SkillMiddleware 显式挂载自动接线）、MCP 工具接入（createMcpTools：官方 SDK + 薄适配，stdio/HTTP、动态刷新、resources/prompts）、依赖边界原则、组合用法 |
 | [12 智能体团队与组织树](./12-agent-team.md) | Agent Team：转写本黑板 + 成员档案 + turnPolicy 三种发言策略 + stopWhen/maxRounds 终止条件、turn 级流式与轮次边界事件、事件成树、supervisor 模式（createTeamTool）、选型（委派 vs 团队）；组织树 createOrg：层级委派（点名协议/追问再派/对话记忆/防环）、org 嵌套 |
@@ -139,13 +140,13 @@ export SE_MODEL="Qwen/Qwen2.5-7B-Instruct"
 | `examples/05-tool-system.ts` | `npm run demo:05` | 工具系统综合示例：并行执行、后台异步、权限管控、挂起恢复（A 进程内 / B 持久化两条路线）、心跳事件 | [03 工具与 ReAct 循环](./03-tools-react.md) |
 | `examples/07-zod-tools.ts` | `npm run demo:07` | createTool：一份 zod 声明 = JSON Schema + 强类型 args + 字段级校验拦截（不匹配参数自动喂回模型引导重试） | [03 工具与 ReAct 循环](./03-tools-react.md) |
 | `examples/08-persistent-resume.ts` | `npm run demo:08` | 会话持久化与跨进程恢复：审批挂起落盘（JsonFileStore）→ 进程重启（新 Agent 实例）→ 从 store 恢复重放 | [03 工具与 ReAct 循环](./03-tools-react.md) |
-| `examples/09-memory.ts` | `npm run demo:09` | 记忆扩展：BufferMemory 压缩（摘要/截断两路径、配对不拆散，离线断言）、VectorMemory 知识注入 + knowledge_search、composeMemories 组合（第二轮同时引用第一轮事实与知识库事实） | [09 记忆](./09-memory.md) |
+| `examples/09-memory.ts` | `npm run demo:09` | 记忆中间件：压缩（摘要/截断两路径 agent run 端到端驱动 + memory_compacted 事件断言 + 配对不拆散，离线）、store 背书跨进程（重启接续）、KnowledgeMiddleware 知识注入 + knowledge_search、双中间件挂载（第二轮同时引用第一轮事实与知识库事实） | [09 记忆](./09-memory.md) |
 | `examples/10-e2e-orchestration.ts` | `npm run demo:10` | 编排 e2e：PlanExecute 阶段机、委派深度防护、父 abort 级联（离线）+ 委派树断言、委派×审批×持久化、PlanExecute+工具（真机）；全部 import 自 src/index.ts 公共出口 | [10 编排](./10-orchestration.md) |
 | `examples/11-skills-mcp.ts` | `npm run demo:11` | 技能与 MCP：stdio/HTTP 双传输握手与直调、loadSkills 加载与回列、skills 自动接线（离线）+ 技能×MCP 真机组合（load_skill 格式 + MCP add 计算） | [11 技能与 MCP](./11-skills-mcp.md) |
 | `examples/12-foreign-agents.ts` | `npm run demo:12` | 异构子 Agent：进程内异构/远端 HTTP（委派树事件 parentRunId 同源断言）、挂死 handler 竞速收场（离线）+ 真机父委派远端伪专家 | [10 编排](./10-orchestration.md) |
 | `examples/06-middleware.ts` | `npm run demo:06` | 缓存中间件短路接管、计时中间件（onLLMCall + onActing 双阶段）、`next(patch)` 覆盖 | [06 中间件](./06-middleware.md) |
 | `examples/13-middleware-capabilities.ts` | `npm run demo:13` | 能力收敛示范：TodoMiddleware / KnowledgeMiddleware（加 todo 模式/知识库 = 挂载一个中间件）+ 一切皆中间件等价性回归（离线）+ 真机两中间件协同 | [06 中间件](./06-middleware.md) |
-| `examples/14-kernel-ports.ts` | `npm run demo:14` | 薄内核端口证明：流式工具（`tool_result_delta`）、护栏中间件（输入短路/输出替换）、循环内压缩（配对不拆）、外部记忆端口（userId 寻址 KV 模式）、记忆历史 × 压缩（离线）+ 真机流式工具 | [03](./03-tools-react.md) / [06](./06-middleware.md) / [09](./09-memory.md) |
+| `examples/14-kernel-ports.ts` | `npm run demo:14` | 薄内核端口证明：流式工具（`tool_result_delta`）、护栏中间件（输入短路/输出替换）、循环内压缩（配对不拆）、自定义记忆中间件配方（userId 寻址 KV 模式）、记忆历史 × 压缩（离线）+ 真机流式工具 | [03](./03-tools-react.md) / [06](./06-middleware.md) / [09](./09-memory.md) |
 | `examples/15-otel-exporter.ts` | `npm run demo:15` | OTel 零依赖 OTLP/HTTP(JSON) exporter：run/llm/tool 三层 span，trace 关联与父子关系离线断言（接真实 Collector 设 `OTLP_ENDPOINT`） | [07 可观测](./07-observability.md) |
 | `examples/16-agent-team.ts` | `npm run demo:16` | Agent Team：round_robin 会议（转写本/turn 级流式/事件成树/usage 聚合）、stopWhen 与 maxRounds 两路径、selector 点名与回退、supervisor 三层委派树、abort 级联（离线）+ 真机三方会议 | [12 智能体团队与组织树](./12-agent-team.md) |
 | `examples/17-agent-org.ts` | `npm run demo:17` | 组织树 createOrg：@点名委派（下属不是工具）、追问再派、maxDelegations 强制答复/回退、summarize=false、abort 级联、四层委派树同源（离线）+ 真机主管点名两轮汇总 | [12 智能体团队与组织树](./12-agent-team.md) |

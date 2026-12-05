@@ -3,7 +3,7 @@
  *
  * 做法：分词（ASCII 词 + CJK 单字 + CJK 相邻二元组）→ FNV-1a 哈希落桶（符号交替减碰撞偏置）
  * → 词频累加 → L2 归一化。质量是"演示级"，胜在零成本可复现；真实 RAG 请注入 embedding 服务——
- * VectorMemory / createKnowledgeSearchTool 都接受自定义 embed 函数，同一知识库必须共用同一
+ * KnowledgeMiddleware / createKnowledgeSearchTool 都接受自定义 embed 函数，同一知识库必须共用同一
  * embed（同一向量空间），换模型时两处一起换。
  */
 export function hashEmbedding(text: string, dim = 256): number[] {

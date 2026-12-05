@@ -1,16 +1,16 @@
 /**
- * knowledge_search 工具：把 VectorStore 暴露给模型——RAG 自动注入（VectorMemory.load）
+ * knowledge_search 工具：把 VectorStore 暴露给模型——RAG 自动注入（KnowledgeMiddleware）
  * 之外的第二种知识获取路径，由模型按需主动检索（ReAct 循环内多轮检索、自主改写查询词）。
  *
  * 与 task-tools 同款手写 JSON Schema（zod 只允许出现在 zod-tool.ts，本工具参数简单，
- * 无需 zod 校验）。与 VectorMemory 共享同一 store + embed 即共享同一知识库与向量空间。
+ * 无需 zod 校验）。与 KnowledgeMiddleware 共享同一 store + embed 即共享同一知识库与向量空间。
  */
 import type { VectorStore } from "../core/types/memory.js";
 import type { Tool } from "../core/types/tool.js";
 import { hashEmbedding } from "../memory/vector/embedding.js";
 
 export interface KnowledgeSearchOptions {
-  /** 向量存储（与 VectorMemory 传同一实例即共享知识库） */
+  /** 向量存储（与 KnowledgeMiddleware 传同一实例即共享知识库） */
   store: VectorStore;
   /** 文本向量化函数（默认 hashEmbedding；必须与写入知识库时用的同一函数） */
   embed?: (text: string) => number[];

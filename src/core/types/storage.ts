@@ -45,7 +45,7 @@ export interface PersistedRun {
 export interface PersistedSession {
   sessionId: string;
   updatedAt: string;
-  /** 跨 run 会话历史（BufferMemory 背书用，Step3） */
+  /** 跨 run 会话历史（记忆中间件 store 背书用） */
   messages: ChatMessage[];
   runs: Record<string, PersistedRun>;
 }

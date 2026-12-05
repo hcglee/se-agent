@@ -20,7 +20,7 @@ Chat Completions 服务商。
 | 工具系统 | zod 声明（`createTool`，装饰器风格 `@tool` + `collectTools`）、并行执行、权限管控、审批挂起恢复（LangGraph interrupt 语义）、后台任务、**流式工具**（`execute` 返回 AsyncGenerator → 逐块 `tool_result_delta`） |
 | 运行中控制 | abort / interrupt / inject（随时插话）/ resume（任意点挂起原语）/ 心跳保活 |
 | 会话持久化 | `JsonFileStore` 会话记忆与 run 记录分文件增量落盘（每 run 一文件、缺省永不裁剪可从任意 run 回放；`RunRetentionPolicy` 端口自定义清理，内置 `keepLastRuns`）+ 原子写；挂起快照跨进程恢复（进程重启接续）；同会话串行排队（`serializeSameSession`） |
-| 记忆 | BufferMemory（对话记忆，**按会话分桶**——组合层"一实例多会话"跨会话零串扰 + 超限压缩：tool_call/tool_result 配对不拆散 + 可选摘要 + 显式策略 summarize/truncate/none + 自定义压缩器端口 `MemoryCompressor` + `memory_compacted` 可观测事件）、VectorMemory（RAG 注入）、knowledge_search、composeMemories |
+| 记忆 | **记忆 = 中间件**：MemoryMiddleware（对话记忆，**按会话分桶**——组合层"一实例多会话"跨会话零串扰 + SessionStore 背书跨进程 + 超限压缩：tool_call/tool_result 配对不拆散 + 可选摘要 + 显式策略 summarize/truncate/none + 自定义压缩器端口 `MemoryCompressor` + `memory_compacted` 可观测事件）、KnowledgeMiddleware（RAG 注入 + knowledge_search 工具）、多记忆组合 = 多中间件挂载、自定义记忆中间件（userId 寻址配方接 Redis/Mem0） |
 | 编排 | 子 Agent 委派（`createAgentTool`：parentRunId 成树 / abort 级联 / depth 防递归）、**异构子 Agent**（`createForeignAgent`/`createRemoteAgent`：任意框架或远端 HTTP agent 包装成 AgentLike、事件转换进委派树）、PlanExecuteStrategy、自定义策略、**Agent Team**（`createTeam`：转写本黑板 + 成员档案 + 发言策略 round_robin/selector/custom + 终止谓词；`createTeamTool` supervisor 模式）、**组织树**（`createOrg`：主 Agent 配置下属，@点名委派而非工具、追问再派、汇总答复，层级可递归嵌套）、**Super-agent**（`createSuperAgent`：DeepSeek Super-agent 核心域——Router/Worker 双层、Trigger/Thread/Eval 两级过滤、Ticket+Mandate 复活、订阅直通、结构化 Report + Channel 写回） |
 | 技能与 MCP | `loadSkills`（Agent Skills 约定 SKILL.md）+ `load_skill` 按需注入；`createMcpTools`（官方 SDK，stdio / Streamable HTTP，ping/取消/progress/会话重 init/list_changed 动态刷新/resources/prompts）把远端工具转成框架 Tool |
 | A2A 互操作 | [A2A](https://a2a-protocol.org)（Agent2Agent 开放协议）双向：`serveA2a` 把本地 agent 挂为 A2A server（AgentCard 发现 + JSON-RPC/HTTP+JSON REST 双传输，官方 @a2a-js/sdk）暴露给任何框架的客户端；`createA2aAgent` 把远端 A2A agent（LangGraph / ADK / CrewAI…）包装成 AgentLike 进委派树（parentRunId 同源、abort→cancelTask 级联） |
@@ -104,12 +104,12 @@ console.log(result.output);
 | `npm run demo:06` | 分阶段洋葱中间件 |
 | `npm run demo:07` | zod 工具声明 |
 | `npm run demo:08` | 会话持久化 + 跨进程审批恢复 |
-| `npm run demo:09` | 记忆（压缩 / RAG / 多记忆组合） |
+| `npm run demo:09` | 记忆中间件（压缩 / store 背书跨进程 / RAG / 双中间件挂载） |
 | `npm run demo:10` | 子 Agent 委派树 + Plan-Execute（编排 e2e） |
 | `npm run demo:11` | 技能（Skill）+ MCP 工具接入 |
 | `npm run demo:12` | 异构子 Agent（其他框架 / 远端 HTTP agent 接入委派树） |
 | `npm run demo:13` | 能力收敛示范中间件（Todo / Knowledge）+ 一切皆中间件等价性回归（SkillMiddleware 显式挂载与记忆中间件同源） |
-| `npm run demo:14` | 薄内核端口证明：流式工具 / 护栏 / 循环内压缩 / userId 外部记忆端口（含真机流式工具） |
+| `npm run demo:14` | 薄内核端口证明：流式工具 / 护栏 / 循环内压缩 / 自定义记忆中间件配方（userId 寻址，含真机流式工具） |
 | `npm run demo:15` | OTel 零依赖 OTLP/HTTP exporter（span 关联离线断言） |
 | `npm run demo:16` | Agent Team 智能体团队：转写本会议 / 发言策略 / 终止谓词 / supervisor 三层委派树 + 真机三方会议 |
 | `npm run demo:17` | 组织树 createOrg：主 Agent @点名委派下属（不是工具）/ 追问再派 / 层级嵌套 + 真机两轮委派汇总 |
@@ -128,7 +128,7 @@ src/
 ├── protocol/        自研 Chat Completions（SSE 解析 / 协议映射 / Provider）
 ├── observability/   ConsoleLogger / EventBus / TraceRecorder
 ├── tools/           createTool(zod) / registry / 后台任务 / knowledge-search / agent-tool
-├── memory/          BufferMemory（压缩）/ vector（余弦 + 哈希 embedding + RAG 注入）/ compose
+├── memory/          压缩器（MemoryCompressor 参考实现）/ vector（余弦 + 哈希 embedding，KnowledgeMiddleware 与 knowledge_search 共用）
 ├── skills/          loadSkills / createSkillTools / skillsGuide
 ├── mcp/             createMcpTools（官方 @modelcontextprotocol/sdk 客户端 + 薄适配层）
 ├── a2a/             A2A 协议互操作（官方 @a2a-js/sdk：serveA2a 暴露 / createA2aAgent 消费，零内核改动）

@@ -883,7 +883,7 @@ run.<span class="fn">resume</span>(suspendId, data);    <span class="cmt">// 向
             <tr><td class="first"><code>run_completed</code></td><td>成功终态；<code>output</code>、<code>steps</code>、<code>usage?</code></td></tr>
             <tr><td class="first"><code>run_failed</code></td><td>失败终态（含超步数与结构化输出 SEError）；<code>error</code></td></tr>
             <tr><td class="first"><code>run_cancelled</code></td><td>abort 终态；<code>reason?</code>；结果对象另有 <code>partialOutput</code>（中断前已生成的正文）</td></tr>
-            <tr><td class="first"><code>memory_compacted</code></td><td>BufferMemory 压缩完成；<code>before / after / removed / summarized</code></td></tr>
+            <tr><td class="first"><code>memory_compacted</code></td><td>记忆中间件压缩完成；<code>before / after / removed / summarized</code></td></tr>
             <tr><td class="first"><code>memory_warning</code></td><td>memory.append 失败（非致命，同步进 <code>AgentRunResult.warnings</code>）；<code>phase / error</code></td></tr>
             <tr><td class="first"><code>persistence_warning</code></td><td>落盘失败（非致命，同步进 <code>AgentRunResult.warnings</code>）；<code>phase / error</code></td></tr>
             <tr><td class="first"><code>custom</code></td><td>唯一逃生舱：工具/中间件/策略经 ctx.run.emit 发送业务事件（内核系统事件不可伪造）；<code>name</code>、<code>payload</code></td></tr>
@@ -1294,7 +1294,7 @@ result.output;            <span class="cmt">// 纯文本提取：只含 type: "t
         <table class="mini-tbl">
           <thead><tr><th>中间件</th><th>挂载方式</th><th>做什么</th></tr></thead>
           <tbody>
-            <tr><td class="first"><code>new MemoryMiddleware(memory)</code></td><td><code>middleware</code> 数组</td><td>onRun 前段 load / 后段用 scope.messages 落账；每次请求把跨 run 历史垫在 system 之后</td></tr>
+            <tr><td class="first"><code>new MemoryMiddleware({ store?, compression? })</code></td><td><code>middleware</code> 数组</td><td>内置对话记忆（参考实现）：会话分桶 + store 背书跨进程 + 超限压缩；onRun 前段 load / 后段用 scope.messages 落账；每次请求把跨 run 历史垫在 system 之后</td></tr>
             <tr><td class="first"><code>new SkillMiddleware(skills)</code></td><td><code>middleware</code> 数组</td><td>tools 声明 load_skill；每次 run 首次请求把技能索引追加进 system</td></tr>
             <tr><td class="first"><code>new BackgroundTaskMiddleware(thresholdMs?)</code></td><td><code>middleware</code> 数组</td><td>tools 声明 task_status/task_wait；首次请求追加后台任务指引；实例自持任务表（跨 run 存活），Agent 装配期发现接线</td></tr>
             <tr><td class="first"><code>new TodoMiddleware()</code></td><td>—（示范）</td><td>todo 工具 + 每步注入当前清单（完成态实时同步）</td></tr>
@@ -1576,50 +1576,47 @@ parsed.data.age;  <span class="cmt">// number：28</span></code></pre></div>
       <article class="chap" id="ch09">
         <div class="ch-no">第 09 章</div>
         <h2>记忆与 RAG</h2>
-        <p><code class="inline">agent.run()</code> 是一次性的：消息栈随 run 结束即弃，下一轮 run 模型不记得上一轮说过什么。<b>Memory</b> 是 se-agent 的记忆扩展点——记忆以<b>中间件</b>接入：历史不进消息栈，而是在 <code class="inline">onLLMCall</code> 请求层注入——所以裸内核保持无状态，记忆可热插拔。框架提供两个内置实现——<b>BufferMemory</b>（对话记忆）与 <b>VectorMemory</b>（知识记忆）——与一个组合器（composeMemories），全部建立在 Memory 接口（load / append / clear 三钩子）之上。<b>两者都是演示级参考实现</b>：薄内核哲学下，记忆的真实存储归外部成熟组件（Redis / pgvector / Mem0 / Zep 等），经 Memory 端口接入。</p>
+        <p><code class="inline">agent.run()</code> 是一次性的：消息栈随 run 结束即弃，下一轮 run 模型不记得上一轮说过什么。<b>记忆 = 一个中间件</b>——<code class="inline">new MemoryMiddleware(...)</code> 放进 <code class="inline">middleware</code> 数组：历史不进消息栈，而是在 <code class="inline">onLLMCall</code> 请求层注入——所以裸内核保持无状态，记忆可热插拔。内置参考实现 <b>MemoryMiddleware</b> 内聚了对话记忆的全部语义：<b>会话分桶、SessionStore 背书跨进程、超限压缩</b>（摘要 / 截断 / 自定义压缩器端口）；知识注入 RAG 由 <b>KnowledgeMiddleware</b> 承担。多路记忆的组合就是<b>多挂一个中间件</b>——记忆没有独立的组件层与接口，自定义记忆 = 写一个自定义记忆中间件。</p>
         <div class="toc-card"><div class="tc-cap">本章小节</div><ol>
-          <li><a href="#ch09-1">Memory 接口与接线</a></li>
-          <li><a href="#ch09-2">BufferMemory：对话记忆与多会话隔离</a></li>
+          <li><a href="#ch09-1">记忆中间件与接线</a></li>
+          <li><a href="#ch09-2">对话记忆与多会话隔离</a></li>
           <li><a href="#ch09-3">记忆压缩：配对不拆散</a></li>
-          <li><a href="#ch09-4">VectorMemory 与 knowledge_search</a></li>
-          <li><a href="#ch09-5">composeMemories 与外部记忆端口</a></li>
+          <li><a href="#ch09-4">KnowledgeMiddleware 与 knowledge_search</a></li>
+          <li><a href="#ch09-5">多记忆挂载与自定义记忆中间件</a></li>
           <li><a href="#ch09-6">记忆件对比与选型</a></li>
         </ol></div>
 
-        <h3 id="ch09-1">Memory 接口与接线</h3>
-        <p>接线在 <code class="inline">MemoryMiddleware</code>——记忆的唯一接入方式（与护栏 / 循环内压缩等能力一致，`new MemoryMiddleware(memory)` 统一放进 <code class="inline">middleware</code> 数组；实现归中间件，Runner 不再感知 memory），三个时机：</p>
+        <h3 id="ch09-1">记忆中间件与接线</h3>
+        <p>接线在 <code class="inline">MemoryMiddleware</code>——放进 <code class="inline">middleware</code> 数组即接线（与护栏 / 循环内压缩等能力一致；实现归中间件，Runner 不再感知 memory），四个时机：</p>
         <ul>
-          <li><b>load(ctx)</b>：run 开始时调用（onRun 前段，先于策略循环）。返回的 ChatMessage[] 在<b>请求层</b>注入：每次 LLM 请求都把历史垫在 system 之后、本轮 user 输入之前——<code class="inline">[system, ...history, user]</code>。注入只改请求视图，state.messages（消息栈）只含本次 run 的对话——持久化快照与策略视图不受影响。摘要、知识检索结果都以带标记的 user 消息进入这个位置，模型把它当参考资料读。</li>
-          <li><b>append(ctx, increment)</b>：run 结束后调用。increment 是本次 run <b>真实新增的对话轮次</b>（user 输入、assistant 响应、tool 消息），不含 system——load 注入的历史从不进消息栈，所以记忆里存的永远是"聊过什么"，不会把注入内容重复入库。</li>
-          <li><b>恢复重放跳过 load</b>：resumeRun 恢复的 run（ctx.resumed === true）消息栈已含历史，不再注入（append 落账照常）；append 失败只 warn 不阻断本次 run（记忆是增强不是正确性）。</li>
+          <li><b>load（onRun 前段）</b>：run 开始时取本会话历史（store 背书时以落盘历史为准），超过压缩阈值先压缩。历史在<b>请求层</b>注入：每次 LLM 请求都把历史垫在 system 之后、本轮 user 输入之前——<code class="inline">[system, ...history, user]</code>。注入只改请求视图，state.messages（消息栈）只含本次 run 的对话——持久化快照与策略视图不受影响。摘要、知识检索结果都以带标记的消息进入这个位置，模型把它当参考资料读。</li>
+          <li><b>注入（onLLMCall）</b>：历史视图按 runId 隔离，每次 LLM 调用垫进请求——并发 run 各自注入各自的会话历史，互不串扰。</li>
+          <li><b>append（onRun 后段）</b>：run 结束后把 increment（本次 run <b>真实新增的对话轮次</b>：user 输入、assistant 响应、tool 消息，不含 system）并入会话桶；store 背书时整体落盘。load 注入的历史从不进消息栈，所以记忆里存的永远是"聊过什么"，不会把注入内容重复入库。</li>
+          <li><b>恢复重放跳过 load</b>：resumeRun 恢复的 run（ctx.resumed === true）消息栈已含历史，不再注入（append 落账照常）；append 失败只 warn 不阻断本次 run（记忆是增强不是正确性），同时发 memory_warning 事件与结构化 warnings。</li>
         </ul>
 
-        <h3 id="ch09-2">BufferMemory：对话记忆与多会话隔离</h3>
-        <p>BufferMemory 在内存里维护<b>按会话分桶</b>的对话缓冲：同一 sessionId 连续 run 天然连续对话；<b>不同 sessionId 严格隔离</b>（同一 Agent 实例服务多个会话是 team / org / super-agent 组合层的常态，跨会话零串扰）：</p>
+        <h3 id="ch09-2">对话记忆与多会话隔离</h3>
+        <p><code class="inline">new MemoryMiddleware()</code> 开箱即得对话记忆——内存里维护<b>按会话分桶</b>的对话缓冲：同一 sessionId 连续 run 天然连续对话；<b>不同 sessionId 严格隔离</b>（同一 Agent 实例服务多个会话是 team / org / super-agent 组合层的常态，跨会话零串扰）：</p>
         <div class="codeblock"><div class="cb-head"><span>memory.ts</span><button class="copy">复制</button></div>
-<pre><code><span class="kw">import</span> { BufferMemory, MemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
+<pre><code><span class="kw">import</span> { MemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
 
-<span class="kw">const</span> memory = <span class="kw">new</span> <span class="fn">BufferMemory</span>({
-  compression: { maxMessages: <span class="num">40</span>, keepRecent: <span class="num">8</span> },  <span class="cmt">// 超限触发压缩（可接摘要模型）</span>
-});
+<span class="kw">const</span> agent = <span class="kw">new</span> <span class="fn">SEAgent</span>({ ...,
+  middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>()] });  <span class="cmt">// 跨进程时传 { store } 背书</span>
 
 <span class="cmt">// 同一实例服务多会话：按 sessionId 分桶，跨会话零串扰</span>
-<span class="kw">const</span> agent = <span class="kw">new</span> <span class="fn">SEAgent</span>({ ...,
-  middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(memory)] });
-
 <span class="kw">await</span> agent.<span class="fn">run</span>(<span class="str">"请记住：我的工号是 E2048。"</span>, { sessionId: <span class="str">"alice"</span> });
 <span class="kw">await</span> agent.<span class="fn">run</span>(<span class="str">"请记住：我的工号是 B7701。"</span>, { sessionId: <span class="str">"bob"</span> });
 
 <span class="kw">const</span> ra = <span class="kw">await</span> agent.<span class="fn">run</span>(<span class="str">"我的工号是多少？"</span>, { sessionId: <span class="str">"alice"</span> });
 ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史，bob 的 B7701 不会串进来）</span></code></pre></div>
-        <p><b>SessionStore 背书（跨进程记忆）</b>：传 store 后，历史随 append 落盘、load 时从 store 恢复——进程重启后用同一 store 新建 Agent，会话记忆无缝续上。与挂起恢复共用 JsonFileStore，也兼容任何自定义 SessionStore：<code class="inline">new BufferMemory({ store: new JsonFileStore(".se-sessions") })</code>。注意两条落盘通道互不干扰：挂起快照存的是<b>单次 run 的完整消息栈</b>（恢复重放用），BufferMemory 存的是<b>跨 run 的会话历史</b>（下一轮 load 注入用）。<code class="inline">memory.clear(ctx)</code> 清空缓冲并删除 store 中该会话的历史。</p>
+        <p><b>SessionStore 背书（跨进程记忆）</b>：传 store 后，历史随 append 落盘、run 开始时从 store 恢复——进程重启后用同一 store 新建 Agent，会话记忆无缝续上。与挂起恢复共用 JsonFileStore，也兼容任何自定义 SessionStore：<code class="inline">new MemoryMiddleware({ store: new JsonFileStore(".se-sessions") })</code>。注意两条落盘通道互不干扰：挂起快照存的是<b>单次 run 的完整消息栈</b>（恢复重放用），记忆中间件存的是<b>跨 run 的会话历史</b>（下一轮 load 注入用）。<code class="inline">memory.clear(sessionId)</code> 清空内存桶并删除 store 中该会话的历史（退出登录、重置会话）。</p>
 
         <h3 id="ch09-3">记忆压缩：配对不拆散</h3>
-        <p>长会话历史无限增长，既撑爆上下文窗口又稀释重点。BufferMemory 内置压缩（吸收 AgentScope CompressionConfig 思路）：</p>
+        <p>长会话历史无限增长，既撑爆上下文窗口又稀释重点。记忆中间件内置压缩（吸收 AgentScope CompressionConfig 思路）：</p>
         <div class="codeblock"><div class="cb-head"><span>compression.ts</span><button class="copy">复制</button></div>
-<pre><code><span class="kw">const</span> memory = <span class="kw">new</span> <span class="fn">BufferMemory</span>({
+<pre><code><span class="kw">new</span> <span class="fn">MemoryMiddleware</span>({
   compression: {
-    maxMessages: <span class="num">40</span>,   <span class="cmt">// 触发阈值：load 时历史超过 40 条则压缩（默认 40）</span>
+    maxMessages: <span class="num">40</span>,   <span class="cmt">// 触发阈值：run 开始取历史时超过 40 条则压缩（默认 40）</span>
     keepRecent: <span class="num">4</span>,     <span class="cmt">// 压缩后保留最近 4 条原始消息（默认 4）</span>
     model,             <span class="cmt">// 摘要模型：strategy 为 summarize 时使用</span>
     strategy: <span class="str">"summarize"</span>, <span class="cmt">// 显式策略（缺省：配了 model 为 summarize，否则 truncate）</span>
@@ -1632,45 +1629,50 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
           <li><b>摘要注入</b>：strategy 为 summarize 时把被压缩的旧消息交给 model 产出结构化摘要（保留个人事实 / 数字 / 未完成事项），以 <code class="inline">[早前对话摘要]</code> 标记消息插入历史开头；truncate 则超限旧消息直接丢弃。<b>摘要失败自动降级为截断</b>，不阻断本次 run。</li>
         </ol>
         <p><b>压缩是可观测的</b>：每次压缩发一条 <code class="inline">MemoryCompactedEvent</code> 类型化事件（消费侧 <code class="inline">instanceof</code> 判别，字段 before / after / removed / summarized），UI 据此提示"较早对话已压缩"，避免"界面看得见、模型看不见"的静默落差。</p>
-        <p>示例 09 的离线断言演示了完整过程：10 条合成历史（含两段完整工具调用对）压缩成 4 条——[0] 是摘要消息，[1][2] 是初始切割点本落在 tool 结果上、左移后从 assistant 开始的完整配对。</p>
+        <p>示例 09 的离线断言端到端演示了完整过程：3 轮真 run 积累 10 条历史（含两段完整工具调用对），第 4 轮取历史时压缩成 4 条——请求快照 [1] 是摘要消息，[2][3] 是初始切割点本落在 tool 结果上、左移后从 assistant 开始的完整配对，同时收到 memory_compacted 事件（before=10 / after=4 / removed=6 / summarized=true）。</p>
         <p><b>压缩策略是端口</b>（<code class="inline">MemoryCompressor</code>）：摘要 / 截断只是内置参考实现，应用可整体替换任意策略（滚动窗口、检索重建上下文、按 token 预算裁剪……）——经 <code class="inline">compression.compressor</code> 接入，配置后优先于 strategy / model / keepRecent。契约：返回压缩后的<b>新数组</b>（返回原数组 = 本次无可压缩，不发事件不落盘），tool 配对不拆散由实现保证；<code class="inline">strategy: "none"</code> 优先级最高。</p>
 
-        <h3 id="ch09-4">VectorMemory 与 knowledge_search</h3>
-        <p>对话记忆管"聊过什么"，知识记忆管"库有什么"。VectorMemory 在 run 开始时按用户输入检索知识库，把命中资料注入 prompt：</p>
-        <div class="codeblock"><div class="cb-head"><span>vector.ts</span><button class="copy">复制</button></div>
-<pre><code><span class="kw">import</span> { InMemoryVectorStore, VectorMemory, hashEmbedding } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
+        <h3 id="ch09-4">KnowledgeMiddleware 与 knowledge_search</h3>
+        <p>对话记忆管"聊过什么"，知识注入管"库有什么"。RAG 统一走 <code class="inline">KnowledgeMiddleware</code>——一条中间件同时给两条路径：<b>自动注入</b>（run 开始按用户输入检索 top-k 追加进 system）+ <b>知识检索工具</b>（knowledge_search，模型按需主动查）：</p>
+        <div class="codeblock"><div class="cb-head"><span>rag.ts</span><button class="copy">复制</button></div>
+<pre><code><span class="kw">import</span> { InMemoryVectorStore, KnowledgeMiddleware, hashEmbedding } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
 
 <span class="kw">const</span> vectorStore = <span class="kw">new</span> <span class="fn">InMemoryVectorStore</span>();
 <span class="kw">const</span> embed = (text: <span class="type">string</span>) =&gt; <span class="fn">hashEmbedding</span>(text); <span class="cmt">// 同一知识库共用同一 embed（同一向量空间）</span>
 
-<span class="kw">const</span> vectorMemory = <span class="kw">new</span> <span class="fn">VectorMemory</span>({ store: vectorStore, embed, topK: <span class="num">3</span>, minScore: <span class="num">0.1</span> });
-<span class="kw">await</span> vectorMemory.<span class="fn">add</span>([
-  { text: <span class="str">"差旅报销制度：员工单次差旅报销上限为 8000 元，需在出差结束后 15 天内提交。"</span> },
-  { text: <span class="str">"产品 SkyEye 的标准保修期为 24 个月，保修期内免费上门维修。"</span> },
-  <span class="cmt">// meta 可选，检索命中时原样带回</span>
-]);
-<span class="cmt">// run 开始时 load(ctx)：用 ctx.input 的向量查 topK 条、过滤低于 minScore 的命中，</span>
-<span class="cmt">// 注入一条 [知识库检索] 标记消息（system 之后、user 输入之前）</span></code></pre></div>
+<span class="kw">const</span> agent = <span class="kw">new</span> <span class="fn">SEAgent</span>({ ...,
+  tools: [searchTool],  <span class="cmt">// 与中间件共享同一 store + embed 即共享同一知识库</span>
+  middleware: [<span class="kw">new</span> <span class="fn">KnowledgeMiddleware</span>({
+    documents: [
+      <span class="str">"差旅报销制度：员工单次差旅报销上限为 8000 元，需在出差结束后 15 天内提交。"</span>,
+      <span class="str">"产品 SkyEye 的标准保修期为 24 个月，保修期内免费上门维修。"</span>,
+    ],                <span class="cmt">// 构造期一次性索引进 store（非幂等，勿对同一 store 重复构造）</span>
+    store: vectorStore, <span class="cmt">// 缺省内置 InMemoryVectorStore；传共享实例即与其他扩展共享知识库</span>
+    embed,              <span class="cmt">// 缺省 hashEmbedding；换 embedding 服务时三处必须同一函数</span>
+    topK: <span class="num">3</span>, minScore: <span class="num">0.1</span>,
+  })],
+});</code></pre></div>
         <ul>
-          <li><b>知识库显式填充</b>：add() 手动入库，对话增量<b>不</b>自动进向量库（对话语义归 BufferMemory 管）。</li>
+          <li><b>两条路径互补</b>：<b>注入</b>保证"该知道的总在上下文里"（自动 RAG，每轮固定检索一次），<b>工具</b>保证"需要更多时模型自己会查"（ReAct 循环内可多轮检索、自主改写查询词）；knowledge_search(query, k?) 返回编号列表（每行带相关度），无命中时返回"知识库中没有相关资料"。</li>
+          <li><b>动态知识库</b>：知识不限于构造期 documents——把同一 store 实例传给 <code class="inline">createKnowledgeSearchTool</code> 自行 add() 入库，或实现 VectorStore 接口接自己的向量库（snapshot() / restore() 是持久化钩子）。</li>
           <li><b>embedding 可替换</b>：默认 hashEmbedding 离线确定性、零成本可复现（ASCII 词 + CJK 单字/二元组分词，FNV-1a 哈希落桶，L2 归一化），质量是演示级。真实 RAG 换 embedding 服务——<b>三处必须同一函数</b>：写入、注入、检索；向量库同理。</li>
-          <li><b>存储可替换</b>：默认 InMemoryVectorStore（手写余弦相似度暴力检索，千级条目内够用）；更大规模实现 VectorStore 接口接入任意向量库，snapshot() / restore() 是持久化钩子。</li>
-          <li><b>knowledge_search 工具</b>：<code class="inline">createKnowledgeSearchTool({ store, embed, topK })</code> 一行生成知识检索工具，与 VectorMemory 传同一 store + embed 即共享同一知识库。两条路径互补：<b>注入</b>保证"该知道的总在上下文里"（自动 RAG，每轮固定检索一次），<b>工具</b>保证"需要更多时模型自己会查"（ReAct 循环内可多轮检索、自主改写查询词）。</li>
+          <li><b>存储可替换</b>：默认 InMemoryVectorStore（手写余弦相似度暴力检索，千级条目内够用）；更大规模实现 VectorStore 接口接入任意向量库（pgvector / Milvus…）。</li>
         </ul>
 
-        <h3 id="ch09-5">composeMemories 与外部记忆端口</h3>
-        <p>Runner 只接受一个 memory，多路记忆用 <code class="inline">composeMemories</code> 在接口层组合：load 结果按序拼接，append / clear 广播给全部成员：</p>
+        <h3 id="ch09-5">多记忆挂载与自定义记忆中间件</h3>
+        <p>记忆没有专门的组合器——<b>多路记忆就是多挂一个中间件</b>（一切皆中间件的直接推论）。洋葱序天然成立：记忆中间件把历史垫在 system 之后，KnowledgeMiddleware 把知识块追加进 system，两者互不冲突：</p>
         <div class="codeblock"><div class="cb-head"><span>compose.ts</span><button class="copy">复制</button></div>
-<pre><code><span class="kw">import</span> { composeMemories, MemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
-
-<span class="kw">const</span> agent = <span class="kw">new</span> <span class="fn">SEAgent</span>({
+<pre><code><span class="kw">const</span> agent = <span class="kw">new</span> <span class="fn">SEAgent</span>({
   name: <span class="str">"memory-demo"</span>,
   tools: [searchTool],
-  middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(<span class="fn">composeMemories</span>(bufferMemory, vectorMemory))],
+  middleware: [
+    <span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(),                                          <span class="cmt">// 对话记忆</span>
+    <span class="kw">new</span> <span class="fn">KnowledgeMiddleware</span>({ documents: KNOWLEDGE, store, embed }), <span class="cmt">// 知识注入</span>
+  ],
 });
 <span class="cmt">// demo:09 真机断言：第二轮问"我的工号是多少？另外公司差旅报销上限是多少元？"</span>
 <span class="cmt">// 回答同时引用了对话记忆（E2048）与知识库事实（8000 元）——两路记忆同一次 run 共同生效</span></code></pre></div>
-        <p><b>外部记忆组件：端口模式（userId 寻址）</b>——生产级记忆 = 外部成熟组件实现 Memory 三钩子，经 MemoryMiddleware 接入（`new MemoryMiddleware(memory)` 放进 <code class="inline">middleware</code> 数组），内核零改动。组件寻址用 ctx 上的规范作用域键，约定<b>组件按 ctx.userId ?? ctx.sessionId 取键</b>：</p>
+        <p><b>自定义记忆中间件（四段式配方，userId 寻址）</b>——生产级记忆 = 外部成熟组件（Redis / Mem0 / Zep…）写成自定义记忆中间件：记忆没有专门的"记忆接口"，照抄四段式即可——① <b>load</b>（onRun 前段）：按寻址键取历史存进按 runId 隔离的历史视图（resumed 跳过）；② <b>inject</b>（onLLMCall）：用 <code class="inline">injectAfterSystem</code> 把历史垫到 system 之后；③ <b>append</b>（onRun 后段）：用 scope.messages 落账，失败推 scope.warnings + 发 memory_warning；④ <b>finally 清理</b>：run 收场必须删历史视图（同一实例跨多 Agent / 多 run 复用靠它隔离）。寻址约定<b>按 ctx.userId ?? ctx.sessionId 取键</b>：</p>
         <table class="mini-tbl">
           <thead><tr><th>键</th><th>来源</th><th>语义</th></tr></thead>
           <tbody>
@@ -1678,34 +1680,33 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
             <tr><td class="first"><code>ctx.sessionId</code></td><td>每次 run 的会话</td><td>会话级：<code>session:${sessionId}</code>；未设 userId 时的回退</td></tr>
           </tbody>
         </table>
-        <p>KV 形状组件（Redis / Mem0 同构模式）：实现 <code class="inline">{ get, set, delete }</code> 最小客户端接口，createKVMemory 把它包成 Memory——<code class="inline">agent.run("...", { userId: "u1", sessionId: "s1" })</code>，换 KV 客户端即换后端，其余零改动。完整断言见 <code class="inline">demo:14</code> 场景 4（userId 跨会话共享 / 异 userId 隔离）与场景 5（外部记忆 × 循环内压缩组合）。</p>
+        <p>KV 形状自定义记忆中间件（Redis / Mem0 同构模式）：实现 <code class="inline">{ get, set, delete }</code> 最小客户端接口，createKVMemoryMiddleware 把它包成一个中间件——<code class="inline">agent.run("...", { userId: "u1", sessionId: "s1" })</code>，换 KV 客户端即换后端，其余零改动。完整断言见 <code class="inline">demo:14</code> 场景 4（userId 跨会话共享 / 异 userId 隔离）与场景 5（自定义记忆中间件 × 循环内压缩组合）。</p>
 
         <h3 id="ch09-6">记忆件对比与选型</h3>
-        <p>四种记忆件的定位对比：</p>
+        <p>三种记忆件的定位对比：</p>
         <table class="mini-tbl">
           <thead><tr><th>记忆件</th><th>管什么</th><th>接入方式</th><th>特点</th></tr></thead>
           <tbody>
-            <tr><td class="first"><code>BufferMemory</code></td><td>对话记忆（聊过什么）</td><td><code>new MemoryMiddleware(...)</code>（middleware 数组）</td><td>按 sessionId 分桶；store 背书跨进程；内置压缩（摘要 / 截断）</td></tr>
-            <tr><td class="first"><code>VectorMemory</code></td><td>知识记忆（库有什么）</td><td>同上</td><td>每轮自动注入 topK 命中；add() 显式填充，对话不自动入库</td></tr>
-            <tr><td class="first"><code>composeMemories(...)</code></td><td>多路组合</td><td>包一层交给 new MemoryMiddleware(...)</td><td>load 按序拼接、append / clear 广播</td></tr>
-            <tr><td class="first">外部 Memory 端口</td><td>生产级存储 / 用户画像</td><td>实现 load / append / clear 三钩子</td><td>Redis / pgvector / Mem0 / Zep 等，按 userId ?? sessionId 寻址</td></tr>
+            <tr><td class="first"><code>MemoryMiddleware</code></td><td>对话记忆（聊过什么）</td><td><code>new MemoryMiddleware({ store?, compression? })</code>（middleware 数组）</td><td>按 sessionId 分桶；store 背书跨进程；内置压缩（摘要 / 截断 / 自定义压缩器端口）</td></tr>
+            <tr><td class="first"><code>KnowledgeMiddleware</code></td><td>知识注入（库有什么）</td><td><code>new KnowledgeMiddleware({ documents, store?, embed?, ... })</code></td><td>每轮自动注入 topK 命中进 system + knowledge_search 工具；构造期索引 documents</td></tr>
+            <tr><td class="first">自定义记忆中间件</td><td>生产级存储 / 用户画像</td><td>写一个中间件（四段式配方）</td><td>Redis / pgvector / Mem0 / Zep 等，按 userId ?? sessionId 寻址</td></tr>
           </tbody>
         </table>
         <p>选型建议：</p>
         <table class="mini-tbl">
           <thead><tr><th>场景</th><th>做法</th></tr></thead>
           <tbody>
-            <tr><td class="first">多轮对话要记住上下文</td><td><code>BufferMemory</code>（默认够用）</td></tr>
-            <tr><td class="first">会话要跨进程存活</td><td><code>BufferMemory({ store })</code>，与挂起恢复共用一份 JsonFileStore</td></tr>
+            <tr><td class="first">多轮对话要记住上下文</td><td><code>new MemoryMiddleware()</code>（默认够用）</td></tr>
+            <tr><td class="first">会话要跨进程存活</td><td><code>new MemoryMiddleware({ store })</code>，与挂起恢复共用一份 JsonFileStore</td></tr>
             <tr><td class="first">会话很长、上下文吃紧</td><td><code>compression</code>：小阈值 + 摘要模型效果最好（如 maxMessages: 30, keepRecent: 6）</td></tr>
-            <tr><td class="first">固定知识库问答 / 制度查询</td><td><code>VectorMemory</code>（自动注入）或 <code>createKnowledgeSearchTool</code>（模型主动查），常两者都上</td></tr>
-            <tr><td class="first">生产级存储 / 跨会话用户记忆</td><td>外部组件实现 Memory 端口接入（内置 Buffer / Vector 仅为参考实现）</td></tr>
+            <tr><td class="first">固定知识库问答 / 制度查询</td><td><code>KnowledgeMiddleware</code>（一条中间件两条路径：自动注入 + knowledge_search 工具）</td></tr>
+            <tr><td class="first">生产级存储 / 跨会话用户记忆</td><td>自定义记忆中间件（四段式配方；内置实现仅为参考实现）</td></tr>
             <tr><td class="first">真实生产 RAG</td><td>自定义 embed（embedding 服务）+ 自定义 VectorStore，写入与检索共用同一 embed</td></tr>
-            <tr><td class="first">既聊事实又聊知识</td><td><code>composeMemories(buffer, vector)</code></td></tr>
+            <tr><td class="first">既聊事实又聊知识</td><td>middleware 数组挂两个中间件</td></tr>
           </tbody>
         </table>
         <p><b>调参直觉</b>：topK 别贪多（注入条目越多，噪音与 token 越多，3 是常见起点）；hash embedding 下 minScore 0.1 过滤明显无关命中即可，换真实 embedding 后按分数量级重调（一般 0.5+）。</p>
-        <div class="demo-ref">可运行示例：<a href="https://github.com/hcglee/se-agent/blob/main/examples/09-memory.ts">examples/09</a>、<a href="https://github.com/hcglee/se-agent/blob/main/examples/14-kernel-ports.ts">examples/14</a>（外部记忆端口）</div>
+        <div class="demo-ref">可运行示例：<a href="https://github.com/hcglee/se-agent/blob/main/examples/09-memory.ts">examples/09</a>、<a href="https://github.com/hcglee/se-agent/blob/main/examples/14-kernel-ports.ts">examples/14</a>（自定义记忆中间件配方）</div>
       </article>
 
       <!-- ========== 10 ========== -->
@@ -2253,17 +2254,17 @@ result.delegations; <span class="cmt">// [{ round, assignee, task, report, statu
 
         <h3 id="ch13-2">最小可用</h3>
         <div class="codeblock"><div class="cb-head"><span>super.ts</span><button class="copy">复制</button></div>
-<pre><code><span class="kw">import</span> { SEAgent, BufferMemory, createSuperAgent } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
+<pre><code><span class="kw">import</span> { SEAgent, MemoryMiddleware, createSuperAgent } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
 <span class="kw">import</span> { MemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/middleware/memory-middleware.js"</span>;
 
 <span class="kw">const</span> sa = <span class="fn">createSuperAgent</span>({
   name: <span class="str">"研发值班"</span>,
   router: <span class="kw">new</span> <span class="fn">SEAgent</span>({ name: <span class="str">"路由"</span>, systemPrompt: <span class="str">"你只研判事件、决定是否开立工单，绝不执行修复。"</span>,
                         model: lightModel,
-                        middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(<span class="kw">new</span> <span class="fn">BufferMemory</span>())] }),  <span class="cmt">// 轻量模型</span>
+                        middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>()] }),  <span class="cmt">// 轻量模型</span>
   worker: <span class="kw">new</span> <span class="fn">SEAgent</span>({ name: <span class="str">"工程师"</span>, systemPrompt: <span class="str">"你是执行工程师…"</span>,
                         model: strongModel, tools: [...],
-                        middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(<span class="kw">new</span> <span class="fn">BufferMemory</span>())] }), <span class="cmt">// 强模型</span>
+                        middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>()] }), <span class="cmt">// 强模型</span>
   policy: { version: <span class="str">"v1"</span>, gate: (t) =&gt; (t.actor === <span class="str">"ci-bot"</span> ? <span class="kw">false</span> : <span class="kw">true</span>) },
   onReply: (r) =&gt; <span class="fn">imReply</span>(r.threadKey, r.text),   <span class="cmt">// Channel 写回（缺省只落账）</span>
 });
@@ -2320,7 +2321,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
         </table>
         <p>落到实现上有两条硬约束（曾经都是缺陷形态，已修复并以示例 18 场景 5 断言防回归）：</p>
         <ol>
-          <li><b>Memory 按会话分桶</b>：BufferMemory 的历史按 sessionId 严格隔离——无 store 时多会话各自成桶，跨会话零串扰。修复前是单个共享数组：并发双工单会互相看到对方全部对话。</li>
+          <li><b>记忆按会话分桶</b>：记忆中间件的历史按 sessionId 严格隔离——无 store 时多会话各自成桶，跨会话零串扰。修复前是单个共享数组：并发双工单会互相看到对方全部对话。</li>
           <li><b>中间件视图按 run 隔离</b>：memory 中间件的注入历史按 runId 建视图、run 收场即清理——并发 run 各自注入各自会话的历史。修复前是闭包单值：并发时后加载者覆盖先加载者。</li>
         </ol>
         <p><b>已知取舍</b>（登记不解决）：<b>Router 长程记忆无界增长</b>——常驻会话累积每次研判输入，事件量大时上下文膨胀；缓解方式是给 Router 配压缩中间件（组合层默认不配置）。<b>Team 转写本全量序列化</b>——每轮输入随轮数线性膨胀（maxRounds 默认 8 兜底）。<b>复活输入自包含</b>——"原始任务 + 新消息"对有记忆的 Worker 略冗余，但它是无状态 Worker 能续跑的必要兜底。</p>
@@ -2384,7 +2385,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
             <tr>
               <td class="first">下一步<br><span style="color:var(--teal);font-weight:700;">NEXT</span></td>
               <td>Harness 成为可实验的对象</td>
-              <td><b>HarnessProfile</b>：systemPrompt / 技能 / 记忆 / 工具指引序列化为文件组（可版本化、可回滚）；<b>Probe fork</b>：同一输入 × 多 harness 并行对照（BufferMemory 按会话分桶天然隔离），事件流留证；改进管线（Propose–Probe–Compose）用 Team / Org 表达。</td>
+              <td><b>HarnessProfile</b>：systemPrompt / 技能 / 记忆 / 工具指引序列化为文件组（可版本化、可回滚）；<b>Probe fork</b>：同一输入 × 多 harness 并行对照（记忆中间件按会话分桶天然隔离），事件流留证；改进管线（Propose–Probe–Compose）用 Team / Org 表达。</td>
             </tr>
             <tr>
               <td class="first">远期<br><span style="color:var(--violet);font-weight:700;">BEYOND</span></td>
@@ -2402,7 +2403,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
           <tbody>
             <tr><td class="first">system prompt</td><td>AgentConfig.systemPrompt</td><td>有，缺 HarnessProfile 序列化表示</td></tr>
             <tr><td class="first">guardrails</td><td><code>new GuardrailMiddleware(...)</code>（06 章参考实现）</td><td>对等</td></tr>
-            <tr><td class="first">memory</td><td>BufferMemory 按会话分桶 / VectorMemory（09 章）</td><td>对等——分桶恰好是 Probe 对照隔离的天然地基</td></tr>
+            <tr><td class="first">memory</td><td>MemoryMiddleware 按会话分桶 / KnowledgeMiddleware（09 章）</td><td>对等——分桶恰好是 Probe 对照隔离的天然地基</td></tr>
             <tr><td class="first">skills</td><td><code>loadSkills</code> + <code>load_skill</code>（11 章）</td><td>对等——SKILL.md 本就是文件挂载，与"组件文件化"同构</td></tr>
             <tr><td class="first">tool guidance</td><td>散落于 tool.description / systemPrompt</td><td>演进为独立组件</td></tr>
             <tr><td class="first">scripts（生成的可执行辅助）</td><td>暂无沙箱执行工具</td><td>远期：带 permission 门的沙箱工具（外挂，不进内核）</td></tr>
@@ -2430,7 +2431,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
         <ol>
           <li><b>先离线后真机</b>：所有示例都是"离线剧本 + 真机"双模式；开发时先让剧本模式绿，再切端点验证。</li>
           <li><b>schema 一处声明</b>：结构化裁决（Router、审批）全部走 <code class="inline">RunOptions.schema</code>，不要手写 JSON 解析。</li>
-          <li><b>组合层用同一实例</b>：BufferMemory 按 sessionId 分桶，一个实例服务整个 Team/Org 的多会话。</li>
+          <li><b>组合层用同一实例</b>：记忆中间件按 sessionId 分桶，一个实例服务整个 Team/Org 的多会话。</li>
           <li><b>观测先于调试</b>：遇到问题先开 <code class="inline">for await</code> 事件打印——23 类事件足够定位 90% 的问题。</li>
           <li><b>扩展先问章程</b>：想给内核加功能时，先问"砍掉它内核还能不能跑"——能，就写成中间件或组合层。</li>
         </ol>

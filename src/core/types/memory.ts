@@ -1,14 +1,10 @@
-/** 记忆契约（实现见 Step3 memory/；一切记忆能力都是本接口的扩展）。 */
+/**
+ * 记忆契约（一切皆中间件终态）：记忆能力全部以中间件形态存在——内置参考实现
+ * MemoryMiddleware（对话记忆/会话分桶/store 背书/压缩）、KnowledgeMiddleware（RAG 注入），
+ * 自定义记忆 = 自写记忆中间件（教程 09 章配方）。本文件只保留压缩端口与向量原语类型。
+ */
 import type { ChatMessage } from "./llm.js";
 import type { RunContext } from "./run.js";
-
-export interface Memory {
-  /** run 开始时调用：返回要注入 prompt 的历史/检索上下文 */
-  load(ctx: RunContext): Promise<ChatMessage[]>;
-  /** run 结束时调用：Runner 传本次 run 新增的消息增量 */
-  append(ctx: RunContext, messages: ChatMessage[]): Promise<void>;
-  clear(ctx: RunContext): Promise<void>;
-}
 
 /** 压缩结果：压缩后的历史（新数组）+ 是否产生了摘要（透传给 memory_compacted 事件） */
 export interface CompressionOutcome {
@@ -17,9 +13,9 @@ export interface CompressionOutcome {
 }
 
 /**
- * 记忆压缩器（端口）：历史超过触发阈值时由 Memory 实现调用，压缩策略由实现方自定义
+ * 记忆压缩器（端口）：历史超过触发阈值时由记忆中间件调用，压缩策略由实现方自定义
  * （摘要、截断、滚动窗口、检索重建上下文……）。内置参考实现见 memory/compressors.ts
- * （TruncateCompressor / SummarizeCompressor），经 BufferMemory 的
+ * （TruncateCompressor / SummarizeCompressor），经记忆中间件的
  * `compression.compressor` 接入。
  *
  * 契约：返回压缩后的**新数组**（不要原地修改入参——实现以"是否返回原数组"判定无可压缩）；

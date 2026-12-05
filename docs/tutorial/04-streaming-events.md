@@ -157,7 +157,7 @@ const result2 = await run2;                                 // status === "cance
 | `run_completed` | `RunCompletedEvent` | 成功终态 | `output: string`、`steps: number`、`usage?: TokenUsage` |
 | `run_failed` | `RunFailedEvent` | 失败终态（含超步数 `MaxStepsError` 与结构化输出 `SEError`） | `error: ErrorSummary`——`{ name, message, status?, retryable?, body? }`（ProtocolError 自动填充 status/body，按 429/5xx 启发 retryable） |
 | `run_cancelled` | `RunCancelledEvent` | abort 终态 | `reason?: string`、（结果对象另有 `partialOutput`：中断前已生成的正文） |
-| `memory_compacted` | `MemoryCompactedEvent` | BufferMemory 压缩完成（每次压缩一条，见 [09 记忆](./09-memory.md)） | `before`、`after`、`removed`、`summarized: boolean` |
+| `memory_compacted` | `MemoryCompactedEvent` | 记忆中间件压缩完成（每次压缩一条，见 [09 记忆](./09-memory.md)） | `before`、`after`、`removed`、`summarized: boolean` |
 | `memory_warning` | `MemoryWarningEvent` | memory.append 失败（非致命：run 仍成功，本轮对话未进入历史） | `phase: "append"`、`error: string`（同步进 `AgentRunResult.warnings`） |
 | `persistence_warning` | `PersistenceWarningEvent` | 运行记录/会话落盘失败（非致命） | `phase: "persist"`、`error: string`（同步进 `AgentRunResult.warnings`） |
 | `custom` | `SECustomEvent` | 唯一逃生舱：工具/中间件/策略经 `ctx.run.emit(name, payload)` 发送业务事件（内核系统事件不可伪造；也可 `ctx.run.emit(seedEvent)` 直接发类型化事件） | `name: string`、`payload: unknown` |

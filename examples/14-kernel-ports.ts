@@ -7,7 +7,7 @@
  * - 场景 2（离线）：护栏中间件——输入拦截（短路：零真实请求）+ 输出拦截（替换响应）
  * - 场景 3（离线）：循环内压缩中间件——纯 ReAct 长循环的老工具结果被收缩，
  *   请求视图有界、消息栈完整（配对不拆）
- * - 场景 4（离线）：外部记忆端口——KV 形状 Memory（Redis/Mem0 同构模式），
+ * - 场景 4（离线）：外部记忆端口——KV 形状自定义记忆中间件（Redis/Mem0 同构配方），
  *   userId 寻址跨会话共享、异 userId 隔离
  * - 场景 5（离线）：记忆历史 × 压缩——user 轮边界裁剪 + 摘要替代（配对安全）
  * - 场景 6（真机）：真实模型 × 流式工具（内置 3 次重试）
@@ -25,10 +25,9 @@ import {
 } from "../src/index.js";
 import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
-import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
+import { injectAfterSystem } from "../src/middleware/inject.js";
 import type { AgentMiddleware } from "../src/core/types/middleware.js";
 import type { ChatMessage, LLMRequest, LLMResponse, Model } from "../src/core/types/llm.js";
-import type { Memory } from "../src/core/types/memory.js";
 import type { SEEvent } from "../src/core/types/events.js";
 import type { Tool, ToolStreamChunk } from "../src/core/types/tool.js";
 
@@ -239,25 +238,55 @@ async function scene3(): Promise<void> {
 // ---------- 场景 4/5（离线）：外部记忆端口（KV 形状，userId 寻址） ----------
 
 /**
- * KV 形状外部记忆（Redis / Mem0 同构模式）：Memory 端口适配器——真实组件只需把
- * Map 换成 ioredis / Mem0 客户端，其余零改动。寻址约定：ctx.userId 优先（user: 前缀，
- * 跨会话共享），未设回退会话级（session: 前缀）。
+ * KV 形状自定义记忆中间件（Redis / Mem0 同构模式）——一切皆中间件：记忆没有专门的
+ * "记忆接口"，自定义记忆 = 写一个中间件，照抄四段式配方即可；真实组件只需把 Map 换成
+ * ioredis / Mem0 客户端，其余零改动。寻址约定：ctx.userId 优先（user: 前缀，跨会话共享），
+ * 未设回退会话级（session: 前缀）。
  */
-function createKVMemory(kv: Map<string, string>): Memory {
+function createKVMemoryMiddleware(kv: Map<string, string>): AgentMiddleware {
   const keyOf = (ctx: { userId?: string; sessionId: string }): string =>
     ctx.userId ? `user:${ctx.userId}` : `session:${ctx.sessionId}`;
+  /** 运行中 run 的历史视图（runId → 该 run 注入的历史）；并发 run 各自隔离 */
+  const histories = new Map<string, ChatMessage[]>();
   return {
-    async load(ctx) {
-      const raw = kv.get(keyOf(ctx));
-      return raw ? (JSON.parse(raw) as ChatMessage[]) : [];
+    name: "kv-memory",
+    // ① load：run 开始注入历史（恢复重放 run state 已含历史，跳过）
+    onRun: async (scope, next) => {
+      if (!scope.run.resumed) {
+        const raw = kv.get(keyOf(scope.run));
+        histories.set(scope.run.runId, raw ? (JSON.parse(raw) as ChatMessage[]) : []);
+      } else {
+        histories.set(scope.run.runId, []);
+      }
+      try {
+        await next();
+        // ③ append：run 结束用 scope.messages（内核填充的本次增量）read-modify-write 落账；
+        //    失败不阻断 run（错误不中断循环），但必须可观测（warnings 双通道 + 事件）
+        if (scope.messages?.length) {
+          try {
+            const key = keyOf(scope.run);
+            const prev: ChatMessage[] = JSON.parse(kv.get(key) ?? "[]");
+            kv.set(key, JSON.stringify([...prev, ...scope.messages]));
+          } catch (e) {
+            scope.warnings.push({
+              kind: "memory",
+              message: "memory.append 失败（本轮对话未进入历史，下轮可能丢失上下文）",
+              error: String(e),
+            });
+            scope.run.emit({ type: "memory_warning", phase: "append", error: String(e) });
+            scope.run.logger.warn("memory.append 失败", { error: String(e) });
+          }
+        }
+      } finally {
+        // ④ finally 清理：run 收场必须删历史视图——同一中间件实例跨多 Agent/多 run 复用靠它隔离
+        histories.delete(scope.run.runId);
+      }
     },
-    async append(ctx, messages) {
-      const key = keyOf(ctx);
-      const prev: ChatMessage[] = JSON.parse(kv.get(key) ?? "[]");
-      kv.set(key, JSON.stringify([...prev, ...messages]));
-    },
-    async clear(ctx) {
-      kv.delete(keyOf(ctx));
+    // ② inject：每次 LLM 调用把历史垫到 system 之后
+    onLLMCall: async (scope, next) => {
+      const history = histories.get(scope.run.runId);
+      if (history?.length) scope.request = injectAfterSystem(scope.request, history);
+      await next();
     },
   };
 }
@@ -269,7 +298,7 @@ async function scene4(): Promise<void> {
       name,
       systemPrompt: "你是助手。",
       model: fakeModel([{ text: "好的。" }], { requests: [] }),
-      middleware: [new MemoryMiddleware(createKVMemory(kv))],
+      middleware: [createKVMemoryMiddleware(kv)],
       logger: silentLogger,
     });
   // run A：u1 会话 s1 写入偏好
@@ -280,7 +309,7 @@ async function scene4(): Promise<void> {
     name: "b",
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "蓝色。" }], seenB),
-    middleware: [new MemoryMiddleware(createKVMemory(kv))],
+    middleware: [createKVMemoryMiddleware(kv)],
     logger: silentLogger,
   });
   await collect(agentB, "我最喜欢什么颜色？", { userId: "u1", sessionId: "s2" });
@@ -293,7 +322,7 @@ async function scene4(): Promise<void> {
     name: "c",
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "好的。" }], seenC),
-    middleware: [new MemoryMiddleware(createKVMemory(kv))],
+    middleware: [createKVMemoryMiddleware(kv)],
     logger: silentLogger,
   });
   await collect(agentC, "我最喜欢什么颜色？", { userId: "u2", sessionId: "s3" });
@@ -303,14 +332,14 @@ async function scene4(): Promise<void> {
 
 async function scene5(): Promise<void> {
   const kv = new Map<string, string>();
-  const mem = createKVMemory(kv);
+  const mem = createKVMemoryMiddleware(kv);
   const droppedSeen: string[] = [];
   // run 1：产出超长历史（3000 CJK 字 ≈ 1800 token）
   const agent1 = new SEAgent({
     name: "long-run",
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "制度长文".repeat(750) }], { requests: [] }),
-    middleware: [new MemoryMiddleware(mem)],
+    middleware: [mem],
     logger: silentLogger,
   });
   await collect(agent1, "记住我最喜欢的颜色是蓝色并整理全部制度", { userId: "u1", sessionId: "s1" });
@@ -321,7 +350,7 @@ async function scene5(): Promise<void> {
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "收到。" }], seen2),
     middleware: [
-      new MemoryMiddleware(mem),
+      mem,
       new CompactionMiddleware({
         maxInputTokens: 500,
         keepRecent: 12,

@@ -15,7 +15,6 @@ import { silentLogger } from "../src/observability/logger.js";
 import { SEAgent } from "../src/runtime/agent.js";
 import { TodoMiddleware } from "../src/middleware/todo-middleware.js";
 import { KnowledgeMiddleware } from "../src/middleware/knowledge-middleware.js";
-import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
 import { SkillMiddleware } from "../src/middleware/skill-middleware.js";
 import type { LLMRequest, LLMResponse, Model } from "../src/core/types/llm.js";
 
@@ -127,8 +126,9 @@ async function scene2(): Promise<void> {
 }
 
 async function scene3(): Promise<void> {
-  // 收敛等价性：一切皆中间件——技能（SkillMiddleware）与记忆（MemoryMiddleware）同源，
-  // 统一 new XxxMiddleware(...) 放进 middleware 数组显式挂载，AgentConfig 无技能/记忆糖
+  // 收敛等价性：一切皆中间件——技能（SkillMiddleware）与记忆（记忆中间件）同源，
+  // 统一 new XxxMiddleware(...) 放进 middleware 数组显式挂载，AgentConfig 无技能/记忆糖；
+  // 自定义记忆同样只是写一个中间件（教程 09 章四段式配方的最小形态：本例零注入、只落账）
   const seen = { requests: [] as LLMRequest[] };
   let appended: string[] = [];
   const agent = new SEAgent({
@@ -151,15 +151,21 @@ async function scene3(): Promise<void> {
           dir: "/tmp/se-agent-demo-skills/weekly-report",
         },
       ]),
-      new MemoryMiddleware({
-        async load() {
-          return [];
+      {
+        // 内联自定义记忆中间件：onRun 前段注入历史（本例省略）→ 后段用 scope.messages 落账，
+        // finally 清理历史视图（本例无历史存储，无可清理）
+        name: "recording-memory",
+        onRun: async (scope, next) => {
+          try {
+            await next();
+            if (scope.messages?.length) {
+              appended = scope.messages.map((m) => `${m.role}:${String(m.content).slice(0, 30)}`);
+            }
+          } finally {
+            // 配方纪律：run 收场必须清理本 run 的历史视图（histories 按 runId 隔离）
+          }
         },
-        async append(_ctx, messages) {
-          appended = messages.map((m) => `${m.role}:${String(m.content).slice(0, 30)}`);
-        },
-        async clear() {},
-      }),
+      },
     ],
     logger: silentLogger,
   });
@@ -170,7 +176,7 @@ async function scene3(): Promise<void> {
   assert(systemOf(seen.requests[2]).includes("load_skill") && systemOf(seen.requests[2]).includes("weekly-report"), "场景 3 技能索引未注入");
   assert(seen.requests[0].tools?.some((t) => t.name === "load_skill") === true, "场景 3 load_skill 未注册");
   assert(out2.includes("上一轮"), `场景 3 输出 ${out2}`);
-  console.log("✅ 场景 3（离线）收敛等价性：SkillMiddleware 与 MemoryMiddleware 同源显式挂载（记忆增量含 user 输入）");
+  console.log("✅ 场景 3（离线）收敛等价性：SkillMiddleware 与自定义记忆中间件同源显式挂载（记忆增量含 user 输入）");
 }
 
 async function scene4(): Promise<void> {

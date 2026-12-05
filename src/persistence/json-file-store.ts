@@ -63,7 +63,7 @@ export class JsonFileStore implements SessionStore {
         }
       }
       if (patch.messages !== undefined) {
-        // 会话记忆整体替换（BufferMemory 的"load → 增量 → 整体落盘"契约）
+        // 会话记忆整体替换（记忆中间件的"load → 增量 → 整体落盘"契约）
         await this.writeSessionFile(patch.sessionId, { updatedAt, messages: patch.messages });
       } else if (patch.runs) {
         // 只落 runs 的 patch：确保会话文件存在并轻触 updatedAt（messages 保持不动）
