@@ -13,47 +13,49 @@
  */
 import type { ChatMessage } from "../core/types/llm.js";
 import type { Memory } from "../core/types/memory.js";
-import type { AgentMiddleware } from "../core/types/middleware.js";
+import type { AgentMiddleware, LLMMiddleware, RunMiddleware } from "../core/types/middleware.js";
 import { injectAfterSystem } from "./inject.js";
 
-export function createMemoryMiddleware(memory: Memory): AgentMiddleware {
+export class MemoryMiddleware implements AgentMiddleware {
+  readonly name = "memory";
   /** 运行中 run 的历史视图（runId → 该 run 的会话历史）；run 收场即清理 */
-  const histories = new Map<string, ChatMessage[]>();
-  return {
-    name: "memory",
-    async onRun(scope, next) {
-      if (!scope.run.resumed) {
-        histories.set(scope.run.runId, await memory.load(scope.run));
-      } else {
-        histories.set(scope.run.runId, []);
-      }
-      try {
-        await next();
-        if (scope.messages?.length) {
-          try {
-            await memory.append(scope.run, scope.messages);
-          } catch (e) {
-            // 记忆落账失败：run 不失败（错误不中断循环），但必须可观测——
-            // memory_warning 类型化事件 + scope.warnings（随 AgentRunResult.warnings 透出）
-            scope.warnings.push({
-              kind: "memory",
-              message: "memory.append 失败（本轮对话未进入历史，下轮可能丢失上下文）",
-              error: String(e),
-            });
-            scope.run.emit({ type: "memory_warning", phase: "append", error: String(e) });
-            scope.run.logger.warn("memory.append 失败", { error: String(e) });
-          }
-        }
-      } finally {
-        histories.delete(scope.run.runId);
-      }
-    },
-    async onLLMCall(scope, next) {
-      const history = histories.get(scope.run.runId);
-      if (history?.length) {
-        scope.request = injectAfterSystem(scope.request, history);
-      }
+  private histories = new Map<string, ChatMessage[]>();
+
+  constructor(private readonly memory: Memory) {}
+
+  onRun: RunMiddleware = async (scope, next) => {
+    if (!scope.run.resumed) {
+      this.histories.set(scope.run.runId, await this.memory.load(scope.run));
+    } else {
+      this.histories.set(scope.run.runId, []);
+    }
+    try {
       await next();
-    },
+      if (scope.messages?.length) {
+        try {
+          await this.memory.append(scope.run, scope.messages);
+        } catch (e) {
+          // 记忆落账失败：run 不失败（错误不中断循环），但必须可观测——
+          // memory_warning 类型化事件 + scope.warnings（随 AgentRunResult.warnings 透出）
+          scope.warnings.push({
+            kind: "memory",
+            message: "memory.append 失败（本轮对话未进入历史，下轮可能丢失上下文）",
+            error: String(e),
+          });
+          scope.run.emit({ type: "memory_warning", phase: "append", error: String(e) });
+          scope.run.logger.warn("memory.append 失败", { error: String(e) });
+        }
+      }
+    } finally {
+      this.histories.delete(scope.run.runId);
+    }
+  };
+
+  onLLMCall: LLMMiddleware = async (scope, next) => {
+    const history = this.histories.get(scope.run.runId);
+    if (history?.length) {
+      scope.request = injectAfterSystem(scope.request, history);
+    }
+    await next();
   };
 }

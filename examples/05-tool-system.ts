@@ -32,6 +32,7 @@ import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
 import { createTool } from "../src/tools/zod-tool.js";
 import { SEAgent } from "../src/runtime/agent.js";
+import { BackgroundTaskMiddleware } from "../src/middleware/background-task-middleware.js";
 import { z } from "zod";
 
 const baseURL = process.env.SE_BASE_URL;
@@ -93,11 +94,10 @@ async function main(): Promise<number> {
   {
     const agent = new SEAgent({
       name: "background-demo",
-      // 后台任务能力开关（默认 false）：开启后 square 的 background 声明才生效，
-      // 并自动注入 task_status/task_wait 工具与 systemPrompt 指引。
-      // 竞速阈值 300ms：square 耗时 600ms > 300ms 才真正转后台（快任务直接同步返回）
-      backgroundTasks: true,
-      backgroundThresholdMs: 300,
+      // 后台任务 = 一个中间件（一切皆中间件）：挂载后 square 的 background 声明才生效，
+      // task_status/task_wait 工具与 systemPrompt 指引自动注入；未挂载则一律同步执行。
+      // 竞速阈值 300ms（构造参数）：square 耗时 600ms > 300ms 才真正转后台（快任务直接同步返回）
+      middleware: [new BackgroundTaskMiddleware(300)],
       systemPrompt:
         "数学计算必须用 square 工具。square 会立即返回任务 ID；拿到任务 ID 后必须继续调用 task_wait 等待任务完成，把平方值告诉用户。回答用中文。",
       model,

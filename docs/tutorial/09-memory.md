@@ -2,7 +2,7 @@
 
 `agent.run()` 是一次性的：消息栈随 run 结束即弃，下一轮 run 模型不记得上一轮说过什么。
 **Memory** 是 se-agent 的记忆扩展点——把一个 `Memory` 实现交给
-[createMemoryMiddleware](../../src/middleware/memory-middleware.ts)、放进 `middleware`
+[MemoryMiddleware](../../src/middleware/memory-middleware.ts)、放进 `middleware`
 数组，框架就会在每次 run 开始前调 `load()` 注入历史/检索上下文、run 结束后调 `append()`
 存下本次对话增量（实现归中间件，Runner 不感知 memory）。框架提供两个内置实现——
 **BufferMemory**（对话记忆）与 **VectorMemory**（知识记忆）——与一个组合器
@@ -22,9 +22,9 @@ export interface Memory {
 }
 ```
 
-接线在 [createMemoryMiddleware](../../src/middleware/memory-middleware.ts)——记忆的唯一
-接入方式（与护栏 / 循环内压缩等能力一致，统一放进 `middleware` 数组；实现归中间件，
-Runner 不感知 memory），三个时机：
+接线在 [MemoryMiddleware](../../src/middleware/memory-middleware.ts)——记忆的唯一
+接入方式（与护栏 / 循环内压缩等能力一致，`new MemoryMiddleware(memory)` 放进
+`middleware` 数组；实现归中间件，Runner 不感知 memory），三个时机：
 
 - **`load(ctx)`**：run 开始时调用（`onRun` 前段，先于策略循环）。返回的 `ChatMessage[]`
   在**请求层**注入：每次 LLM 请求都把历史垫在 system 之后、本轮 user 输入之前——
@@ -47,13 +47,13 @@ Runner 不感知 memory），三个时机：
 
 ```ts
 import { BufferMemory, SEAgent } from "../src/index.js";
-import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
+import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
 
 const agent = new SEAgent({
   name: "assistant",
   systemPrompt: "你是一个贴心的助手。",
   model,
-  middleware: [createMemoryMiddleware(new BufferMemory())],
+  middleware: [new MemoryMiddleware(new BufferMemory())],
 });
 
 await agent.run("请记住：我的工号是 E2048。", { sessionId: "s1" });
@@ -199,7 +199,7 @@ await vectorMemory.add([
   // meta 可选，检索命中时原样带回
 ]);
 
-const agent = new SEAgent({ /* ... */ middleware: [createMemoryMiddleware(vectorMemory)] });
+const agent = new SEAgent({ /* ... */ middleware: [new MemoryMiddleware(vectorMemory)] });
 // run 开始时 load(ctx)：用 ctx.input 的向量查 topK 条、过滤低于 minScore 的命中，
 // 注入一条 [知识库检索] 标记消息（system 之后、user 输入之前）
 ```
@@ -227,7 +227,7 @@ import { createKnowledgeSearchTool, SEAgent } from "../src/index.js";
 // 与 VectorMemory 传同一 store + embed → 共享同一知识库与向量空间
 const searchTool = createKnowledgeSearchTool({ store: vectorStore, embed, topK: 2 });
 
-const agent = new SEAgent({ /* ... */ tools: [searchTool], middleware: [createMemoryMiddleware(vectorMemory)] });
+const agent = new SEAgent({ /* ... */ tools: [searchTool], middleware: [new MemoryMiddleware(vectorMemory)] });
 ```
 
 `knowledge_search(query, k?)` 返回编号列表（每行带相关度），无命中时返回
@@ -241,13 +241,13 @@ Agent 只需要一条记忆接线，多路记忆用 [composeMemories](../../src/
 
 ```ts
 import { composeMemories, SEAgent } from "../src/index.js";
-import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
+import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
 
 const agent = new SEAgent({
   name: "memory-demo",
   // ...
   tools: [searchTool],
-  middleware: [createMemoryMiddleware(composeMemories(bufferMemory, vectorMemory))],
+  middleware: [new MemoryMiddleware(composeMemories(bufferMemory, vectorMemory))],
 });
 ```
 
@@ -276,8 +276,9 @@ npm run demo:09
 ## 8. 外部记忆组件：端口模式（userId 寻址）
 
 薄内核哲学：**框架不做记忆实现，只定义端口**。生产级记忆 = 外部成熟组件实现 `Memory`
-三钩子（load/append/clear），经 [createMemoryMiddleware](../../src/middleware/memory-middleware.ts)
-放进 `middleware` 数组接入，内核零改动。组件寻址用 `ctx` 上的规范作用域键：
+三钩子（load/append/clear），经 [MemoryMiddleware](../../src/middleware/memory-middleware.ts)
+`new MemoryMiddleware(memory)` 放进 `middleware` 数组接入，内核零改动。组件寻址用
+`ctx` 上的规范作用域键：
 
 | 键 | 来源 | 语义 |
 |---|---|---|
@@ -341,5 +342,6 @@ function createKVMemory(kv: KVClient): Memory {
 | `new InMemoryVectorStore()` | 内存向量存储：`add` / `query` / `size` / `clear` / `snapshot` / `restore` |
 | `hashEmbedding(text, dim?)` | 离线确定性 embedding（默认 256 维）；换真实服务时三处共用自定义 embed |
 | `Memory` 接口 | 自定义记忆的唯一契约：`load` / `append` / `clear`（见 `src/core/types/memory.ts`） |
+| `new MemoryMiddleware(memory)` | 记忆接入中间件（一切皆中间件）：放进 `middleware` 数组，load 注入 / append 落账 |
 
 完整可运行示例：[examples/09-memory.ts](../../examples/09-memory.ts)（`npm run demo:09`）。

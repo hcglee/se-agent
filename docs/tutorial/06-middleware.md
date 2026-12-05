@@ -206,7 +206,7 @@ const resilient: AgentMiddleware = {
 - 未被捕获的异常最终由 Runner 收敛为 `run_failed` / `run_cancelled`
   （终态语义见 [04 流式与事件](./04-streaming-events.md) 第 9 节）
 
-## 6. 内置：retryMiddleware
+## 6. 内置：RetryMiddleware
 
 [src/middleware/retry.ts](../../src/middleware/retry.ts) 就是第 5 节模式的内置实现——
 挂在 `onLLMCall`，指数退避，**仅对可重试错误**生效：
@@ -224,13 +224,13 @@ const resilient: AgentMiddleware = {
 - `CancelledError`（abort）**永不重试**
 
 ```ts
-import { retryMiddleware } from "../src/middleware/retry.js";
+import { RetryMiddleware } from "../src/middleware/retry.js";
 
 const agent = new SEAgent({
   name: "robust-agent",
   systemPrompt: "你是助手。",
   model,
-  middleware: [retryMiddleware({ maxRetries: 2, backoffMs: 300 })],
+  middleware: [new RetryMiddleware({ maxRetries: 2, backoffMs: 300 })],
 });
 ```
 
@@ -286,7 +286,7 @@ function runAuditMiddleware(): AgentMiddleware {
 ## 8. 组合与顺序：洋葱实例
 
 ```ts
-middleware: [timing, retryMiddleware(), cache]
+middleware: [timing, new RetryMiddleware(), cache]
 // onLLMCall 调用路径：timing → retry → cache → Model
 ```
 
@@ -317,29 +317,31 @@ Middleware 是**过程包裹**（包住一个阶段的完整生命周期），�
 一句话记忆：**改"过程"用 middleware，做"决策"用工具自己的 permission**。
 permission 的完整决策表与拒绝反馈语义见 [03 工具与 ReAct](./03-tools-react.md) 第 7 章。
 
-## 10. 能力收敛：内置扩展都是中间件（Step7）
+## 10. 能力收敛：一切皆中间件（Step7）
 
 框架的扩展能力按判据收敛成三个层：**横切请求/工具数据流的 → 中间件**、**改变循环
-形状的 → 策略**、**状态机与运行中控制的 → 内核**。据此，内置扩展（技能 / 后台任务 /
-记忆）全部重写为中间件，`AgentConfig.skills / backgroundTasks` 只是"组装
-内置中间件"的**声明式糖**——记忆无糖，经 `createMemoryMiddleware` 显式挂载
-（SEAgent 装配时展开为 `middleware: [...用户, ...内置]`，
-用户层在外保证重试/包裹能覆盖内置行为）。Runner 里已不存在对这些能力的感知。
+形状的 → 策略**、**状态机与运行中控制的 → 内核**。据此，内置扩展（记忆 / 技能 /
+后台任务 / 知识库 / todo / 结构化输出 / 护栏 / 压缩 / 重试）全部实现为
+`AgentMiddleware`，统一 `new XxxMiddleware(...)` 放进 `config.middleware` 显式挂载——
+**AgentConfig 没有任何能力糖**，数组顺序即洋葱层次（Runner 里不存在对这些能力的
+感知；后台任务执行器接线由 SEAgent 经 `instanceof` 发现 `BackgroundTaskMiddleware`
+实例完成，未挂载 = 能力关闭）。
 
-**加功能 = 写一个中间件 + 加载**：要加知识库就加载 [KnowledgeBaseMiddleware](../../src/middleware/knowledge-middleware.ts)（RAG 自动注入 + knowledge_search 工具），要加 todo
-模式就加载 [TodoMiddleware](../../src/middleware/todo-middleware.ts)（todo_write/list 工具
-+ 每步动态注入当前清单）——核心循环一行不改。内置中间件工厂一览：
+**加功能 = 写一个中间件 + 挂载**：要加知识库就挂载 [KnowledgeMiddleware](../../src/middleware/knowledge-middleware.ts)（RAG 自动注入 + knowledge_search 工具），要加 todo
+模式就挂载 [TodoMiddleware](../../src/middleware/todo-middleware.ts)（todo_write/list 工具
++ 每步动态注入当前清单）——核心循环一行不改。内置中间件一览：
 
-| 工厂 | 对应糖 | 做什么 |
+| 中间件 | 挂载方式 | 做什么 |
 |---|---|---|
-| `createSkillMiddleware(skills)` | `config.skills` | `tools` 声明 `load_skill`；每次 run 首次请求把技能索引追加进 system |
-| `createBackgroundTaskMiddleware(manager)` | `config.backgroundTasks` | `tools` 声明 `task_status/task_wait`；首次请求追加后台任务指引 |
-| `createMemoryMiddleware(memory)` | `middleware` 数组显式挂载（唯一接入方式） | `onRun` 前段 load / 后段用 `scope.messages` 落账；每次请求把跨 run 历史垫在 system 之后（见下） |
-| `createTodoMiddleware()` | —（示范） | todo 工具 + 每步注入当前清单（完成态实时同步） |
-| `createKnowledgeMiddleware({ documents })` | —（示范） | RAG 自动注入 + `knowledge_search` 工具（hashEmbedding 离线确定性） |
-| `createStructuredOutputMiddleware(schema)` | `RunOptions.schema`（run 级） | 虚拟工具注入 + `tool_choice` 强制 + 解析回填 `structuredOutput`（机制见 [08 结构化输出](./08-structured-output.md) 第 3 节） |
-| `createGuardrailMiddleware({ input?, output? })` | —（参考实现） | 输入/输出护栏：输入拦截短路（拒绝文案、零真实请求）、输出拦截替换响应——护栏 = 洋葱中间件的端口证明，工具级管控仍归 `Tool.permission` |
-| `createCompactionMiddleware({ maxInputTokens?, keepRecent?, summarize? })` | —（参考实现） | 循环内上下文压缩：请求视图级（state 不动），user 轮边界裁剪 + 老工具结果收缩，配对不拆；与记忆中间件组合时排在数组更靠内（压缩注入历史后的视图） |
+| `new MemoryMiddleware(memory)` | `middleware` 数组 | `onRun` 前段 load / 后段用 `scope.messages` 落账；每次请求把跨 run 历史垫在 system 之后（见下） |
+| `new SkillMiddleware(skills)` | `middleware` 数组 | `tools` 声明 `load_skill`；每次 run 首次请求把技能索引追加进 system |
+| `new BackgroundTaskMiddleware(thresholdMs?)` | `middleware` 数组 | `tools` 声明 `task_status/task_wait`；首次请求追加后台任务指引；实例自持任务表（跨 run 存活），Agent 装配期 `instanceof` 发现接线 |
+| `new TodoMiddleware()` | `middleware` 数组（示范） | todo 工具 + 每步注入当前清单（完成态实时同步） |
+| `new KnowledgeMiddleware({ documents })` | `middleware` 数组（示范） | RAG 自动注入 + `knowledge_search` 工具（hashEmbedding 离线确定性） |
+| `new StructuredOutputMiddleware(schema)` | 通常经 `RunOptions.schema`（run 级糖） | 虚拟工具注入 + `tool_choice` 强制 + 解析回填 `structuredOutput`（机制见 [08 结构化输出](./08-structured-output.md) 第 3 节） |
+| `new GuardrailMiddleware({ input?, output? })` | `middleware` 数组（参考实现） | 输入/输出护栏：输入拦截短路（拒绝文案、零真实请求）、输出拦截替换响应——护栏 = 洋葱中间件的端口证明，工具级管控仍归 `Tool.permission` |
+| `new CompactionMiddleware({ maxInputTokens?, keepRecent?, summarize? })` | `middleware` 数组（参考实现） | 循环内上下文压缩：请求视图级（state 不动），user 轮边界裁剪 + 老工具结果收缩，配对不拆；与记忆中间件组合时排在数组更靠内（压缩注入历史后的视图） |
+| `new RetryMiddleware(opts?)` | `middleware` 数组 | 内置指数退避重试（第 6 节） |
 
 中间件支撑契约的三个增量（内核为此开放的最小面）：
 
@@ -385,14 +387,13 @@ const withTools: AgentMiddleware = {
 
 | API | 说明 |
 |---|---|
-| `SEAgent({ middleware: [...] })` | Agent 级配置；数组顺序 = 洋葱层次（外 → 内），用户层在内置扩展层之外 |
+| `SEAgent({ middleware: [...] })` | Agent 级配置；数组顺序 = 洋葱层次（外 → 内），内置扩展也是普通成员（一切皆中间件） |
 | `AgentMiddleware` | `{ name?, tools?, onRun?, onLLMCall?, onActing? }`，可选实现任意子集 |
 | `RunScope` / `next(patch?: { result? })` | run 级作用域；`scope.messages` 由内核在收尾后填充本次增量 |
 | `LLMCallScope` / `next(patch?: { request? })` | LLM 级作用域；短路须自行产出 `scope.response` |
 | `ActingScope` / `next(patch?: { calls? })` | 工具批次作用域；不建议完全短路（消息成对回填） |
-| `retryMiddleware(opts?)` | 内置指数退避重试：429/5xx/网络失败；取消不重试 |
-| `createSkillMiddleware / createBackgroundTaskMiddleware` | 内置扩展中间件（`config.skills` / `config.backgroundTasks` = 组装它们的糖）；记忆无糖，`createMemoryMiddleware` 显式挂载 |
-| `createTodoMiddleware / createKnowledgeMiddleware` | 示范中间件：加 todo 模式 / 加知识库 = 加载一个中间件 |
+| `new RetryMiddleware(opts?)` | 内置指数退避重试：429/5xx/网络失败；取消不重试 |
+| `new MemoryMiddleware / new SkillMiddleware / new BackgroundTaskMiddleware / new TodoMiddleware / new KnowledgeMiddleware` | 内置能力中间件：一切皆中间件，统一放进 `middleware` 数组显式挂载（后台任务实例自持任务表，Agent 装配期发现接线） |
 | `appendToSystem(request, text)` / `injectAfterSystem(request, history)` | 指引注入 / 历史注入助手（system 居首保证） |
 | `scope.error` | 各阶段自留的异常记录位（重试/审计用） |
 

@@ -104,7 +104,7 @@ export interface ToolRegistry {
   schemas(): ToolSchema[];
 }
 
-/** 后台任务视图：task_status / task_wait 只依赖此接口（BackgroundTaskManager 实现之），避免 tools→runtime 反向依赖 */
+/** 后台任务视图：task_status / task_wait 只依赖此接口（tools 层的 BackgroundTaskManager 实现之），避免 tools→runtime 反向依赖 */
 export type BackgroundTaskState = "running" | "completed" | "failed" | "cancelled";
 
 export interface BackgroundTaskStore {

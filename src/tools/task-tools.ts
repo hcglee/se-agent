@@ -1,11 +1,11 @@
 /**
  * 后台任务配套工具：task_status（查询不等待）/ task_wait（等待并取结果）。
- * SEAgent 开启 backgroundTasks 后注册 background 工具时自动注入，无需手动注册；
+ * SEAgent 挂载 BackgroundTaskMiddleware 后注册 background 工具时自动注入，无需手动注册；
  * 同时把 BACKGROUND_TASK_GUIDE 追加到 systemPrompt（工具用法在提示词与 description 双重说明）。
  */
 import type { BackgroundTaskStore, Tool } from "../core/types/tool.js";
 
-/** 后台任务指引（开启 backgroundTasks 时追加到 systemPrompt 末尾） */
+/** 后台任务指引（挂载 BackgroundTaskMiddleware 时追加到 systemPrompt 末尾） */
 export const BACKGROUND_TASK_GUIDE =
   "\n\n[后台任务] 声明为后台的工具会立即返回 taskId、不阻塞对话。用 task_status(taskId) 查询状态，用 task_wait(taskId, timeoutSec) 等待完成并获取结果；等待超时可再次调用。";
 

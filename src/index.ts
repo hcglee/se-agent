@@ -10,6 +10,8 @@
 export { SEAgent } from "./runtime/agent.js";
 export { ReActStrategy } from "./runtime/strategies/react-strategy.js";
 export { PlanExecuteStrategy } from "./runtime/strategies/plan-execute-strategy.js";
+export { BackgroundTaskManager } from "./tools/background-tasks.js"; // 后台任务表（BackgroundTaskMiddleware 实例自持；高级用法可自建传入观测）
+export type { BackgroundTaskInfo, BackgroundStatus } from "./tools/background-tasks.js";
 export type {
   AgentConfig,
   AgentRun,
@@ -78,18 +80,18 @@ export type {
   ToolPermissionDecision,
 } from "./core/types/tool.js";
 
-// ---------- 内置中间件（能力收敛：skills / backgroundTasks 是组装糖；记忆经 createMemoryMiddleware 显式挂载） ----------
-export { createSkillMiddleware } from "./middleware/skill-middleware.js";
-export { createBackgroundTaskMiddleware } from "./middleware/background-task-middleware.js";
-export { createMemoryMiddleware } from "./middleware/memory-middleware.js";
-export { createTodoMiddleware } from "./middleware/todo-middleware.js";
+// ---------- 内置中间件（一切皆中间件：内置扩展统一 `new XxxMiddleware(...)` 放进 config.middleware 显式挂载） ----------
+export { SkillMiddleware } from "./middleware/skill-middleware.js";
+export { BackgroundTaskMiddleware } from "./middleware/background-task-middleware.js";
+export { MemoryMiddleware } from "./middleware/memory-middleware.js";
+export { TodoMiddleware } from "./middleware/todo-middleware.js";
 export type { TodoItem } from "./middleware/todo-middleware.js";
-export { createKnowledgeMiddleware } from "./middleware/knowledge-middleware.js";
+export { KnowledgeMiddleware } from "./middleware/knowledge-middleware.js";
 export type { KnowledgeMiddlewareOptions } from "./middleware/knowledge-middleware.js";
-export { createStructuredOutputMiddleware, STRUCTURED_TOOL } from "./middleware/structured-output-middleware.js";
-export { createGuardrailMiddleware } from "./middleware/guardrail-middleware.js";
+export { StructuredOutputMiddleware, STRUCTURED_TOOL } from "./middleware/structured-output-middleware.js";
+export { GuardrailMiddleware } from "./middleware/guardrail-middleware.js";
 export type { GuardrailOptions, GuardrailDecision } from "./middleware/guardrail-middleware.js";
-export { createCompactionMiddleware, estimateTokensOf, SHRUNK_MARK } from "./middleware/compaction-middleware.js";
+export { CompactionMiddleware, estimateTokensOf, SHRUNK_MARK } from "./middleware/compaction-middleware.js";
 export type { CompactionOptions } from "./middleware/compaction-middleware.js";
 export { appendToSystem, injectAfterSystem, oncePerRun } from "./middleware/inject.js";
 
@@ -188,7 +190,7 @@ export type {
 } from "./core/types/storage.js";
 
 // ---------- 中间件 ----------
-export { retryMiddleware } from "./middleware/retry.js";
+export { RetryMiddleware } from "./middleware/retry.js";
 export type { RetryOptions } from "./middleware/retry.js";
 export type {
   AgentMiddleware,

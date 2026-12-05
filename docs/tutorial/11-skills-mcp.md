@@ -34,7 +34,7 @@ description: 公司周报格式规范：以【周报】开头、含"本周要点
 frontmatter 支持 `键: 值` 简单行（复杂 YAML 不解析；name 缺省取目录名）。加载与接线：
 
 ```ts
-import { SEAgent, loadSkills } from "../src/index.js";
+import { SEAgent, SkillMiddleware, loadSkills } from "../src/index.js";
 
 const skills = await loadSkills("./skills"); // 逐子目录找 SKILL.md
 
@@ -42,12 +42,11 @@ const agent = new SEAgent({
   name: "assistant",
   systemPrompt: "你是公司助手。",
   model,
-  skills, // 自动完成两件事（见下）
+  middleware: [new SkillMiddleware(skills)], // 挂载即接线两件事（见下）
 });
 ```
 
-配置 `skills` 后 SEAgent 自动接线两件套（沿用 `backgroundTasks` 的
-"提示词与工具 description 双重说明"模式）：
+挂载 `SkillMiddleware` 后自动接线两件套（"提示词与工具 description 双重说明"模式）：
 
 | 注入 | 内容 | 作用 |
 |---|---|---|

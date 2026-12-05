@@ -1,10 +1,11 @@
 /**
- * 后台异步任务管理器：声明 background 的工具由执行器竞速分流——阈值内完成走同步路径，
- * 超时转后台（立即返回 taskId，ReAct 循环不阻塞）；任务真正结束时才广播
+ * 后台异步任务管理器（工具系组件）：声明 background 的工具由执行器竞速分流——阈值内完成
+ * 走同步路径，超时转后台（立即返回 taskId，ReAct 循环不阻塞）；任务真正结束时才广播
  * tool_call_completed(background:true)，结果经 task_status / task_wait 工具回到模型
  * 上下文（AgentScope TS 无此机制，参照 Claude Code 后台任务模式设计）。
  *
- * Agent 级共享（跨 run 存活），同时是 UI 的观测/控制入口：
+ * 由 BackgroundTaskMiddleware 实例自持（跨 run 存活；Agent 装配期经 instanceof 发现接线），
+ * 同时是 UI 的观测/控制入口：
  * - list()：全部任务快照（状态/耗时/结果）
  * - cancel(id, reason?)：主动结束运行中任务（任务级 AbortSignal，独立于 run 信号）
  */

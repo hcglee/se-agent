@@ -51,7 +51,7 @@ Runner（`src/runtime/runner.ts`）是全框架唯一的状态机，所有行为
 
 - **不调用 `next()` 即接管该阶段**（短路：缓存命中、mock 注入）；
 - **`next(patch?)` 可显式覆盖该阶段输入**（改写请求 / 增删工具调用）；
-- **异常沿洋葱链向外传播**，外层可捕获后重新 `next()` 实现重试（内置 `retryMiddleware` 就这么实现）。
+- **异常沿洋葱链向外传播**，外层可捕获后重新 `next()` 实现重试（内置 `RetryMiddleware` 就这么实现）。
 
 权限决策内聚在工具声明的 `permission` 字段——它是逐调用的"决策点"而非"包裹语义"，与中间件互补。
 
@@ -81,7 +81,7 @@ runtime        agent（SEAgent 装配）+ runner（RunEngine 状态机）—— 
 |---|---|---|
 | 流式 | `stream` 默认开启，token 级 `text_delta` / `reasoning_delta` 实时流出，流式只是传输细节（下游只见完整响应） | [04 流式与事件](./04-streaming-events.md) |
 | 多模态 | 输入传 `ContentPart[]`（文本/图片/音频/厂商自定义透传），输出侧 parts 数组原样保留 | [05 多模态](./05-multimodal.md) |
-| 工具系统 | `createTool` 定义（一份 zod 声明 = JSON Schema + 强类型 args + 字段级校验；`parallel: false` 声明独占）→ 注册表 → ReAct 循环执行；分段并发（parallelToolCalls + 工具级 parallel）、后台异步（`backgroundTasks` 开关 + 竞速阈值 + `listBackgroundTasks`/`cancelBackgroundTask` UI 入口）、权限管控（approve/deny/modify）、挂起恢复、per-run context | [03 工具与 ReAct 循环](./03-tools-react.md) |
+| 工具系统 | `createTool` 定义（一份 zod 声明 = JSON Schema + 强类型 args + 字段级校验；`parallel: false` 声明独占）→ 注册表 → ReAct 循环执行；分段并发（parallelToolCalls + 工具级 parallel）、后台异步（`new BackgroundTaskMiddleware(thresholdMs?)` + `listBackgroundTasks`/`cancelBackgroundTask` UI 入口）、权限管控（approve/deny/modify）、挂起恢复、per-run context | [03 工具与 ReAct 循环](./03-tools-react.md) |
 | 深度思考控制 | `providerOptions` 三级配置把各服务商的思考开关透传进请求体顶层，思考链以 `reasoning_delta` 事件流出、不进对话栈 | [02 接入模型](./02-model.md) |
 | 结构化输出 | `agent.run(input, { schema })`：虚拟工具 + `tool_choice` 强制方案，不依赖各家 JSON mode，结果放 `result.structuredOutput` | [08 结构化输出](./08-structured-output.md) |
 | 中间件 | 分阶段洋葱链：短路接管、`next(patch)` 覆盖、异常外传重试；**能力收敛**——内置扩展（技能/后台任务/记忆）都实现为中间件，加功能 = 加载一个中间件 | [06 中间件](./06-middleware.md) |
@@ -144,7 +144,7 @@ export SE_MODEL="Qwen/Qwen2.5-7B-Instruct"
 | `examples/11-skills-mcp.ts` | `npm run demo:11` | 技能与 MCP：stdio/HTTP 双传输握手与直调、loadSkills 加载与回列、skills 自动接线（离线）+ 技能×MCP 真机组合（load_skill 格式 + MCP add 计算） | [11 技能与 MCP](./11-skills-mcp.md) |
 | `examples/12-foreign-agents.ts` | `npm run demo:12` | 异构子 Agent：进程内异构/远端 HTTP（委派树事件 parentRunId 同源断言）、挂死 handler 竞速收场（离线）+ 真机父委派远端伪专家 | [10 编排](./10-orchestration.md) |
 | `examples/06-middleware.ts` | `npm run demo:06` | 缓存中间件短路接管、计时中间件（onLLMCall + onActing 双阶段）、`next(patch)` 覆盖 | [06 中间件](./06-middleware.md) |
-| `examples/13-middleware-capabilities.ts` | `npm run demo:13` | 能力收敛示范：TodoMiddleware / KnowledgeBaseMiddleware（加 todo 模式/知识库 = 加一个中间件）+ skills/memory 糖等价性回归（离线）+ 真机两中间件协同 | [06 中间件](./06-middleware.md) |
+| `examples/13-middleware-capabilities.ts` | `npm run demo:13` | 能力收敛示范：TodoMiddleware / KnowledgeMiddleware（加 todo 模式/知识库 = 挂载一个中间件）+ 一切皆中间件等价性回归（离线）+ 真机两中间件协同 | [06 中间件](./06-middleware.md) |
 | `examples/14-kernel-ports.ts` | `npm run demo:14` | 薄内核端口证明：流式工具（`tool_result_delta`）、护栏中间件（输入短路/输出替换）、循环内压缩（配对不拆）、外部记忆端口（userId 寻址 KV 模式）、记忆历史 × 压缩（离线）+ 真机流式工具 | [03](./03-tools-react.md) / [06](./06-middleware.md) / [09](./09-memory.md) |
 | `examples/15-otel-exporter.ts` | `npm run demo:15` | OTel 零依赖 OTLP/HTTP(JSON) exporter：run/llm/tool 三层 span，trace 关联与父子关系离线断言（接真实 Collector 设 `OTLP_ENDPOINT`） | [07 可观测](./07-observability.md) |
 | `examples/16-agent-team.ts` | `npm run demo:16` | Agent Team：round_robin 会议（转写本/turn 级流式/事件成树/usage 聚合）、stopWhen 与 maxRounds 两路径、selector 点名与回退、supervisor 三层委派树、abort 级联（离线）+ 真机三方会议 | [12 智能体团队与组织树](./12-agent-team.md) |

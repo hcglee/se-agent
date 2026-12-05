@@ -5,7 +5,7 @@
  * - skillsGuide：技能索引（name + description）追加进 systemPrompt，模型据此判断何时加载；
  * - createSkillTools：load_skill 工具，命中后把技能正文注入对话（未命中时回列可用技能，
  *   引导模型自我修正——错误不中断循环原则）。
- * 按需加载避免常驻上下文膨胀；与 createTaskTools/backgroundTasks 同款"提示词与工具
+ * 按需加载避免常驻上下文膨胀；与 createTaskTools/BackgroundTaskMiddleware 同款"提示词与工具
  * description 双重说明"模式（SEAgent 配置 skills 后自动接线）。
  */
 import { readdir, readFile } from "node:fs/promises";

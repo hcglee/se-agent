@@ -18,7 +18,7 @@
  */
 import type { ChatMessage } from "../core/types/llm.js";
 import { textContentOf } from "../core/types/content.js";
-import type { AgentMiddleware } from "../core/types/middleware.js";
+import type { AgentMiddleware, LLMMiddleware } from "../core/types/middleware.js";
 
 /** 老工具结果收缩占位符前缀（幂等：已收缩的消息不再重复收缩） */
 export const SHRUNK_MARK = "[工具结果已压缩";
@@ -51,77 +51,82 @@ export function estimateTokensOf(messages: ChatMessage[]): number {
   return Math.ceil(cjk * 0.6 + other * 0.25 + messages.length * 4);
 }
 
-export function createCompactionMiddleware(options: CompactionOptions = {}): AgentMiddleware {
-  const max = options.maxInputTokens ?? 24000;
-  const keep = Math.max(2, options.keepRecent ?? 12);
-  const estimate = options.estimateTokens ?? estimateTokensOf;
-  return {
-    name: "compaction",
-    async onLLMCall(scope, next) {
-      const messages = scope.request.messages;
-      if (estimate(messages) <= max) {
-        await next();
-        return;
-      }
-      // 头部 system 块（连续 system 消息）整体保留
-      let sysEnd = 0;
-      while (sysEnd < messages.length && messages[sysEnd].role === "system") sysEnd++;
-      const head = messages.slice(0, sysEnd);
-      const fits = (from: number, msgs: ChatMessage[] = messages) =>
-        estimate([...head, ...msgs.slice(from)]) <= max;
+export class CompactionMiddleware implements AgentMiddleware {
+  readonly name = "compaction";
+  private readonly max: number;
+  private readonly keep: number;
+  private readonly estimate: (messages: ChatMessage[]) => number;
 
-      let work = messages;
-      let changed = false;
+  constructor(private readonly options: CompactionOptions = {}) {
+    this.max = options.maxInputTokens ?? 24000;
+    this.keep = Math.max(2, options.keepRecent ?? 12);
+    this.estimate = options.estimateTokens ?? estimateTokensOf;
+  }
 
-      // 机制 1：轮边界裁剪（只在 user 消息处切割，整轮同弃）
-      const userIdxs: number[] = [];
-      for (let i = sysEnd; i < messages.length; i++) {
-        if (messages[i].role === "user") userIdxs.push(i);
-      }
-      if (userIdxs.length) {
-        // 保底窗：最近 keepRecent 条，起点回退到 ≤ 窗口的最后一个 user 边界
-        let boundary = Math.max(sysEnd, messages.length - keep);
-        for (const idx of userIdxs) if (idx <= boundary) boundary = idx;
-        // 保底窗仍超预算：从更老的轮起逐轮丢弃（boundary 上移）直到进预算或无可再丢
-        if (!fits(boundary)) {
-          for (const idx of userIdxs) {
-            if (idx <= boundary) continue;
-            boundary = idx;
-            if (fits(idx)) break;
-          }
-        }
-        const dropped = messages.slice(sysEnd, boundary);
-        if (dropped.length) {
-          const compacted = [...head];
-          const summary = options.summarize ? await options.summarize(dropped) : "";
-          if (summary) compacted.push({ role: "user", content: `[历史摘要] ${summary}` });
-          compacted.push(...messages.slice(boundary));
-          work = compacted;
-          changed = true;
-        }
-      }
-
-      // 机制 2：老工具结果收缩（对裁剪后的视图再查一次；消息全保留、只缩内容 → 配对天然安全）
-      if (estimate(work) > max) {
-        const shrinkFrom = Math.max(0, work.length - keep);
-        const shrunk = work.map((m, i) => {
-          if (
-            i < shrinkFrom &&
-            m.role === "tool" &&
-            typeof m.content === "string" &&
-            m.content.length > 0 &&
-            !m.content.startsWith(SHRUNK_MARK)
-          ) {
-            changed = true;
-            return { ...m, content: `${SHRUNK_MARK}（原 ${m.content.length} 字符）` };
-          }
-          return m;
-        });
-        work = shrunk;
-      }
-
-      if (changed) scope.request = { ...scope.request, messages: work };
+  onLLMCall: LLMMiddleware = async (scope, next) => {
+    const messages = scope.request.messages;
+    if (this.estimate(messages) <= this.max) {
       await next();
-    },
+      return;
+    }
+    // 头部 system 块（连续 system 消息）整体保留
+    let sysEnd = 0;
+    while (sysEnd < messages.length && messages[sysEnd].role === "system") sysEnd++;
+    const head = messages.slice(0, sysEnd);
+    const fits = (from: number, msgs: ChatMessage[] = messages) =>
+      this.estimate([...head, ...msgs.slice(from)]) <= this.max;
+
+    let work = messages;
+    let changed = false;
+
+    // 机制 1：轮边界裁剪（只在 user 消息处切割，整轮同弃）
+    const userIdxs: number[] = [];
+    for (let i = sysEnd; i < messages.length; i++) {
+      if (messages[i].role === "user") userIdxs.push(i);
+    }
+    if (userIdxs.length) {
+      // 保底窗：最近 keepRecent 条，起点回退到 ≤ 窗口的最后一个 user 边界
+      let boundary = Math.max(sysEnd, messages.length - this.keep);
+      for (const idx of userIdxs) if (idx <= boundary) boundary = idx;
+      // 保底窗仍超预算：从更老的轮起逐轮丢弃（boundary 上移）直到进预算或无可再丢
+      if (!fits(boundary)) {
+        for (const idx of userIdxs) {
+          if (idx <= boundary) continue;
+          boundary = idx;
+          if (fits(idx)) break;
+        }
+      }
+      const dropped = messages.slice(sysEnd, boundary);
+      if (dropped.length) {
+        const compacted = [...head];
+        const summary = this.options?.summarize ? await this.options.summarize(dropped) : "";
+        if (summary) compacted.push({ role: "user", content: `[历史摘要] ${summary}` });
+        compacted.push(...messages.slice(boundary));
+        work = compacted;
+        changed = true;
+      }
+    }
+
+    // 机制 2：老工具结果收缩（对裁剪后的视图再查一次；消息全保留、只缩内容 → 配对天然安全）
+    if (this.estimate(work) > this.max) {
+      const shrinkFrom = Math.max(0, work.length - this.keep);
+      const shrunk = work.map((m, i) => {
+        if (
+          i < shrinkFrom &&
+          m.role === "tool" &&
+          typeof m.content === "string" &&
+          m.content.length > 0 &&
+          !m.content.startsWith(SHRUNK_MARK)
+        ) {
+          changed = true;
+          return { ...m, content: `${SHRUNK_MARK}（原 ${m.content.length} 字符）` };
+        }
+        return m;
+      });
+      work = shrunk;
+    }
+
+    if (changed) scope.request = { ...scope.request, messages: work };
+    await next();
   };
 }

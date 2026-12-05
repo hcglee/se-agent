@@ -22,7 +22,7 @@ import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
 import { SEAgent } from "../src/runtime/agent.js";
 import { BufferMemory } from "../src/memory/buffer-memory.js";
-import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
+import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
 import { composeMemories } from "../src/memory/compose.js";
 import { hashEmbedding } from "../src/memory/vector/embedding.js";
 import { InMemoryVectorStore } from "../src/memory/vector/in-memory-store.js";
@@ -209,7 +209,7 @@ async function scene2(): Promise<boolean> {
       "你是公司助手。回答用中文，简洁准确。涉及公司制度、产品等事实信息时，使用知识库资料或 knowledge_search 工具查询。",
     model,
     tools: [searchTool],
-    middleware: [createMemoryMiddleware(composeMemories(bufferMemory, vectorMemory))],
+    middleware: [new MemoryMiddleware(composeMemories(bufferMemory, vectorMemory))],
     logger: silentLogger,
     stream: false,
   });

@@ -137,8 +137,8 @@ console.log("强类型结果:", parsed.data.name, parsed.data.age);  // 王小�
 ## 3. 设计原理：虚拟工具 + tool_choice 强制
 
 传入 `schema` 后，本次 run 的**每一次** LLM 请求都被结构化输出中间件改写
-（[createStructuredOutputMiddleware](../../src/middleware/structured-output-middleware.ts)，
-`RunOptions.schema` 是它的 run 级糖；Step7 能力收敛后实现归 middleware，Runner 只认
+（[StructuredOutputMiddleware](../../src/middleware/structured-output-middleware.ts)，
+`RunOptions.schema` 是它的 run 级糖；能力收敛后实现归 middleware，Runner 只认
 `Tool.terminates` 终止协议）。中间件做两件事：
 
 1. **注入虚拟工具**——追加到请求的 tools 列表末尾：
@@ -202,7 +202,7 @@ console.log("强类型结果:", parsed.data.name, parsed.data.age);  // 王小�
 三种错误都经由 `run_failed` 事件、`result.status === "failed"`、`result.error` 暴露
 （终态语义见 [04 流式与事件](./04-streaming-events.md) 第 9 节）。
 
-**容错重试**：内置的 [retryMiddleware](./06-middleware.md) 帮不上忙——它只重试
+**容错重试**：内置的 [RetryMiddleware](./06-middleware.md) 帮不上忙——它只重试
 网络类错误（429/5xx/fetch 失败），`SEError` 不在其重试白名单。但这三种 `SEError`
 都抛自结构化中间件的 `onLLMCall`（中间件链内、每次 LLM 响应的判定阶段），
 自写中间件在链上捕获后原地重试即可。正确的重试位置有两个：
@@ -224,7 +224,7 @@ async function runWithRetry(input: string, schema: ZodType, attempts = 3) {
 }
 
 // 方式 B（进阶）：onLLMCall 内重试——三种 SEError 都抛自内层结构化中间件的 onLLMCall，
-// 外层中间件捕获后还原请求、再调一次 next() 即整链重试（retryMiddleware 同款位置）
+// 外层中间件捕获后还原请求、再调一次 next() 即整链重试（RetryMiddleware 同款位置）
 const structuredRetry: AgentMiddleware = {
   name: "structured-retry",
   onLLMCall: async (scope, next) => {
@@ -233,7 +233,7 @@ const structuredRetry: AgentMiddleware = {
       await next();
       return;
     } catch (e) {
-      if (!(e instanceof SEError)) throw e;  // 网络类错误仍交给 retryMiddleware
+      if (!(e instanceof SEError)) throw e;  // 网络类错误仍交给 RetryMiddleware
       console.warn(`[structured-retry] 结构化输出失败，重试一次：${e.message}`);
       scope.request = base;                  // 还原请求：剥掉上一轮已追加的虚拟工具，避免重复注入
     }

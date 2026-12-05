@@ -65,7 +65,7 @@ npm run demo:01
 
 ```ts
 // 核心片段（完整版见 examples/01-chat-stream.ts）
-import { retryMiddleware } from "../src/middleware/retry.js";
+import { RetryMiddleware } from "../src/middleware/retry.js";
 import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
 import { SEAgent } from "../src/runtime/agent.js";
@@ -81,7 +81,7 @@ const agent = new SEAgent({
   name: "chat-demo",
   systemPrompt: "你是 se-agent 的演示助手，回答简洁。",
   model,
-  middleware: [retryMiddleware()],
+  middleware: [new RetryMiddleware()],
   logger: silentLogger,
 });
 
@@ -370,7 +370,7 @@ run.abort("用户关闭了页面");
   `{ status: "cancelled", error?: CancelledError, steps }`（无 output）
 - 半截流式内容不入消息栈（见 6.4），历史干净
 - `RunOptions.signal` 传入的外部 `AbortSignal` 与内部控制器联动，效果完全相同
-- 取消错误不会被 [retryMiddleware](./06-middleware.md) 重试（内置规则：取消永不重试）
+- 取消错误不会被 [RetryMiddleware](./06-middleware.md) 重试（内置规则：取消永不重试）
 
 ### 7.2 interrupt：步骤边界优雅暂停
 

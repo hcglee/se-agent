@@ -9,7 +9,7 @@
  *   npm run demo:02
  */
 import { createModel } from "../src/protocol/chat-provider.js";
-import { retryMiddleware } from "../src/middleware/retry.js";
+import { RetryMiddleware } from "../src/middleware/retry.js";
 import { silentLogger } from "../src/observability/logger.js";
 import { createTool } from "../src/tools/zod-tool.js";
 import { SEAgent } from "../src/runtime/agent.js";
@@ -50,7 +50,7 @@ const agent = new SEAgent({
     "你是计算助手。遇到任何计算题都必须调用 calculator 工具求值，禁止心算和口算；拿到工具返回的观察结果后，用中文给出简洁的最终答案。",
   model,
   tools: [calculator],
-  middleware: [retryMiddleware()], // 服务商偶发 5xx/限流时自动重试
+  middleware: [new RetryMiddleware()], // 服务商偶发 5xx/限流时自动重试
   logger: silentLogger,
 });
 

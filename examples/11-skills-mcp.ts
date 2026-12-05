@@ -7,7 +7,7 @@
  * 场景 2（离线）：MCP Streamable HTTP——本地起最小 MCP HTTP 服务器，直调 add 工具；
  * 场景 3（离线）：技能加载与 load_skill——loadSkills 扫描 SKILL.md，命中带正文与附带文件，
  *   未命中回列可用技能；
- * 场景 4（离线）：AgentConfig.skills 自动接线——技能索引进 systemPrompt、load_skill 已注册，
+ * 场景 4（离线）：SkillMiddleware 显式挂载——技能索引进 systemPrompt、load_skill 已注册，
  *   假模型加载技能后按格式作答；
  * 场景 5（真机）：技能 × MCP 组合——真模型先 load_skill 拿周报格式，再用 MCP add 工具
  *   算 7+6，按技能要求的格式输出周报（内置 3 次重试）。
@@ -23,6 +23,7 @@ import http from "node:http";
 import type net from "node:net";
 import {
   SEAgent,
+  SkillMiddleware,
   ToolCallStartedEvent,
   createMcpTools,
   createModel,
@@ -406,7 +407,7 @@ async function scene4(): Promise<void> {
     name: "skill-demo",
     systemPrompt: "你是助手。",
     model,
-    skills,
+    middleware: [new SkillMiddleware(skills)],
     logger: silentLogger,
   });
   const result = await agent.run("写一句周报。");
@@ -414,7 +415,7 @@ async function scene4(): Promise<void> {
   assert(sawIndex, "场景 4 systemPrompt 未注入技能索引");
   assert(sawInstructions, "场景 4 load_skill 结果未进入对话");
   assert((result.output ?? "").includes("【周报】"), `场景 4 输出 ${result.output}`);
-  console.log("✅ 场景 4（离线）AgentConfig.skills 自动接线：索引进 systemPrompt，正文经 load_skill 注入");
+  console.log("✅ 场景 4（离线）SkillMiddleware 显式挂载：索引进 systemPrompt，正文经 load_skill 注入");
 }
 
 async function scene5(model: Model): Promise<boolean> {
@@ -427,7 +428,7 @@ async function scene5(model: Model): Promise<boolean> {
         "你按用户要求完成任务；涉及周报格式时先加载周报技能；任何算术必须调用 add 工具完成，禁止心算。回答用中文。",
       model,
       tools: mcp.tools,
-      skills,
+      middleware: [new SkillMiddleware(skills)],
       logger: silentLogger,
       stream: false,
     });

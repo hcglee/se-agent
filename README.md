@@ -24,8 +24,8 @@ Chat Completions 服务商。
 | 编排 | 子 Agent 委派（`createAgentTool`：parentRunId 成树 / abort 级联 / depth 防递归）、**异构子 Agent**（`createForeignAgent`/`createRemoteAgent`：任意框架或远端 HTTP agent 包装成 AgentLike、事件转换进委派树）、PlanExecuteStrategy、自定义策略、**Agent Team**（`createTeam`：转写本黑板 + 成员档案 + 发言策略 round_robin/selector/custom + 终止谓词；`createTeamTool` supervisor 模式）、**组织树**（`createOrg`：主 Agent 配置下属，@点名委派而非工具、追问再派、汇总答复，层级可递归嵌套）、**Super-agent**（`createSuperAgent`：DeepSeek Super-agent 核心域——Router/Worker 双层、Trigger/Thread/Eval 两级过滤、Ticket+Mandate 复活、订阅直通、结构化 Report + Channel 写回） |
 | 技能与 MCP | `loadSkills`（Agent Skills 约定 SKILL.md）+ `load_skill` 按需注入；`createMcpTools`（官方 SDK，stdio / Streamable HTTP，ping/取消/progress/会话重 init/list_changed 动态刷新/resources/prompts）把远端工具转成框架 Tool |
 | A2A 互操作 | [A2A](https://a2a-protocol.org)（Agent2Agent 开放协议）双向：`serveA2a` 把本地 agent 挂为 A2A server（AgentCard 发现 + JSON-RPC/HTTP+JSON REST 双传输，官方 @a2a-js/sdk）暴露给任何框架的客户端；`createA2aAgent` 把远端 A2A agent（LangGraph / ADK / CrewAI…）包装成 AgentLike 进委派树（parentRunId 同源、abort→cancelTask 级联） |
-| 结构化输出 | `RunOptions.schema`（run 级糖）→ `createStructuredOutputMiddleware`：虚拟工具 + tool_choice 强制（`Tool.terminates` 终止协议），不依赖各家 JSON mode |
-| 中间件 | onRun / onLLMCall / onActing 三阶段洋葱链；**能力收敛**——内置扩展（技能/后台任务/记忆）都是中间件，加功能 = 加载一个中间件（Todo/KnowledgeBase 示范）；参考实现：护栏（`createGuardrailMiddleware` 输入/输出拦截）、循环内压缩（`createCompactionMiddleware` 请求视图级、配对不拆） |
+| 结构化输出 | `RunOptions.schema`（run 级糖）→ `StructuredOutputMiddleware`：虚拟工具 + tool_choice 强制（`Tool.terminates` 终止协议），不依赖各家 JSON mode |
+| 中间件 | onRun / onLLMCall / onActing 三阶段洋葱链；**一切皆中间件**——内置扩展（记忆/技能/后台任务/知识库/todo/护栏/压缩/重试）统一 `new XxxMiddleware(...)` 放进 `middleware` 数组显式挂载，加功能 = 挂载一个中间件（Todo/Knowledge 示范）；参考实现：护栏（`GuardrailMiddleware` 输入/输出拦截）、循环内压缩（`CompactionMiddleware` 请求视图级、配对不拆） |
 | 多模态 | ContentPart 协议原生表示（文本 / 图片 URL / 音频 / 自定义块） |
 
 每项能力的讲解与代码见[教程总览](docs/tutorial/README.md)（01–13 章 + 示例对照表）。

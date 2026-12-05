@@ -13,7 +13,7 @@
  * 与记忆中间件组合：本中间件建议放在数组更外层（先于记忆注入执行）。
  */
 import type { LLMResponse } from "../core/types/llm.js";
-import type { AgentMiddleware } from "../core/types/middleware.js";
+import type { AgentMiddleware, LLMMiddleware } from "../core/types/middleware.js";
 import { textContentOf } from "../core/types/content.js";
 import { oncePerRun } from "./inject.js";
 
@@ -35,29 +35,35 @@ export interface GuardrailOptions {
 const defaultRefusal = (reason?: string) =>
   `抱歉，该请求已被安全护栏拦截${reason ? `：${reason}` : "（触发安全策略）"}。`;
 
-export function createGuardrailMiddleware(options: GuardrailOptions): AgentMiddleware {
-  const refusal = options.refusal ?? defaultRefusal;
-  const inputCheckedRuns = { runId: undefined as string | undefined }; // oncePerRun 状态（每次 run 查一次输入）
-  const refusalResponse = (decision?: GuardrailDecision, usage?: LLMResponse["usage"]): LLMResponse => ({
-    message: { role: "assistant", content: refusal(decision?.reason) },
-    finishReason: "stop",
-    ...(usage ? { usage } : {}),
-  });
-  return {
-    name: "guardrail",
-    async onLLMCall(scope, next) {
-      if (options.input && oncePerRun(scope.run.runId, inputCheckedRuns)) {
-        const decision = await options.input(scope.run.input ?? "");
-        if (decision) {
-          scope.response = refusalResponse(decision); // 短路：洋葱不内传，不发真实请求
-          return;
-        }
+export class GuardrailMiddleware implements AgentMiddleware {
+  readonly name = "guardrail";
+  private readonly refusal: (reason?: string) => string;
+  private inputCheckedRuns = { runId: undefined as string | undefined }; // oncePerRun 状态（每次 run 查一次输入）
+
+  constructor(private readonly options: GuardrailOptions) {
+    this.refusal = options.refusal ?? defaultRefusal;
+  }
+
+  private refusalResponse(decision?: GuardrailDecision, usage?: LLMResponse["usage"]): LLMResponse {
+    return {
+      message: { role: "assistant", content: this.refusal(decision?.reason) },
+      finishReason: "stop",
+      ...(usage ? { usage } : {}),
+    };
+  }
+
+  onLLMCall: LLMMiddleware = async (scope, next) => {
+    if (this.options.input && oncePerRun(scope.run.runId, this.inputCheckedRuns)) {
+      const decision = await this.options.input(scope.run.input ?? "");
+      if (decision) {
+        scope.response = this.refusalResponse(decision); // 短路：洋葱不内传，不发真实请求
+        return;
       }
-      await next();
-      if (options.output && scope.response) {
-        const decision = await options.output(textContentOf(scope.response.message.content));
-        if (decision) scope.response = refusalResponse(decision, scope.response.usage);
-      }
-    },
+    }
+    await next();
+    if (this.options.output && scope.response) {
+      const decision = await this.options.output(textContentOf(scope.response.message.content));
+      if (decision) scope.response = this.refusalResponse(decision, scope.response.usage);
+    }
   };
 }

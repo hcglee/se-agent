@@ -6,8 +6,9 @@
  * 文档经 hashEmbedding 离线确定性向量化进 InMemoryVectorStore（零外部服务；
  * 换向量库 = 换传 store/embed 参数）。
  */
-import type { AgentMiddleware } from "../core/types/middleware.js";
+import type { AgentMiddleware, LLMMiddleware } from "../core/types/middleware.js";
 import type { VectorStore } from "../core/types/memory.js";
+import type { Tool } from "../core/types/tool.js";
 import { InMemoryVectorStore } from "../memory/vector/in-memory-store.js";
 import { hashEmbedding } from "../memory/vector/embedding.js";
 import { createKnowledgeSearchTool } from "../tools/knowledge-search.js";
@@ -26,39 +27,55 @@ export interface KnowledgeMiddlewareOptions {
   embed?: (text: string) => number[];
 }
 
-export function createKnowledgeMiddleware(options: KnowledgeMiddlewareOptions): AgentMiddleware {
-  const embed = options.embed ?? ((text) => hashEmbedding(text));
-  const store = options.store ?? new InMemoryVectorStore();
-  const topK = options.topK ?? 2;
-  const minScore = options.minScore ?? 0.1;
-  // 预建索引（懒执行一次；add 非幂等 push，禁止重复索引）
-  const indexed = store.add(
-    options.documents.map((text, i) => ({
-      id: `kb-${i + 1}`,
-      text,
-      vector: embed(text),
-      meta: { index: i + 1 },
-    })),
-  );
+export class KnowledgeMiddleware implements AgentMiddleware {
+  readonly name = "knowledge";
+  readonly tools: Tool[];
+  private readonly embed: (text: string) => number[];
+  private readonly store: VectorStore;
+  private readonly topK: number;
+  private readonly minScore: number;
+  /** 预建索引（懒执行一次；add 非幂等 push，禁止重复索引） */
+  private readonly indexed: Promise<unknown>;
 
-  return {
-    name: "knowledge",
-    tools: [createKnowledgeSearchTool({ store, embed, ...(options.topK !== undefined ? { topK: options.topK } : {}), minScore })],
-    async onLLMCall(scope, next) {
-      if (!scope.run.resumed) {
-        await indexed;
-        const input = scope.run.input ?? "";
-        if (input) {
-          const hits = (await store.query(embed(input), topK)).filter((h) => h.score >= minScore);
-          if (hits.length) {
-            const block = `\n\n[知识库检索（依据用户输入自动检索）]\n${hits
-              .map((h, i) => `${i + 1}. ${h.text}（相关度 ${h.score.toFixed(3)}）`)
-              .join("\n")}`;
-            scope.request = appendToSystem(scope.request, block);
-          }
+  constructor(options: KnowledgeMiddlewareOptions) {
+    this.embed = options.embed ?? ((text) => hashEmbedding(text));
+    this.store = options.store ?? new InMemoryVectorStore();
+    this.topK = options.topK ?? 2;
+    this.minScore = options.minScore ?? 0.1;
+    this.indexed = this.store.add(
+      options.documents.map((text, i) => ({
+        id: `kb-${i + 1}`,
+        text,
+        vector: this.embed(text),
+        meta: { index: i + 1 },
+      })),
+    );
+    this.tools = [
+      createKnowledgeSearchTool({
+        store: this.store,
+        embed: this.embed,
+        ...(options.topK !== undefined ? { topK: options.topK } : {}),
+        minScore: this.minScore,
+      }),
+    ];
+  }
+
+  onLLMCall: LLMMiddleware = async (scope, next) => {
+    if (!scope.run.resumed) {
+      await this.indexed;
+      const input = scope.run.input ?? "";
+      if (input) {
+        const hits = (await this.store.query(this.embed(input), this.topK)).filter(
+          (h) => h.score >= this.minScore,
+        );
+        if (hits.length) {
+          const block = `\n\n[知识库检索（依据用户输入自动检索）]\n${hits
+            .map((h, i) => `${i + 1}. ${h.text}（相关度 ${h.score.toFixed(3)}）`)
+            .join("\n")}`;
+          scope.request = appendToSystem(scope.request, block);
         }
       }
-      await next();
-    },
+    }
+    await next();
   };
 }

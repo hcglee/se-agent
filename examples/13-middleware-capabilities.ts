@@ -3,8 +3,9 @@
  *
  * 核心循环不变，加功能 = 写一个中间件 + 加载：
  * - 场景 1（离线）：TodoMiddleware——"要加 todo 模式就是加一个中间件"
- * - 场景 2（离线）：KnowledgeBaseMiddleware——"要加知识库就是加一个中间件"
- * - 场景 3（离线）：收敛等价性回归——AgentConfig.skills/memory 糖与内置中间件同源
+ * - 场景 2（离线）：KnowledgeMiddleware——"要加知识库就是加一个中间件"
+ * - 场景 3（离线）：收敛等价性回归——SkillMiddleware 显式挂载与记忆中间件同源
+ *   （一切皆中间件：技能/后台任务等内置扩展统一 new XxxMiddleware(...) 挂载）
  * - 场景 4（真机）：todo + 知识库组合（内置 3 次重试）
  *
  * 运行：SE_BASE_URL=... SE_API_KEY=... SE_MODEL=... npm run demo:13（离线场景无需环境变量）
@@ -12,9 +13,10 @@
 import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
 import { SEAgent } from "../src/runtime/agent.js";
-import { createTodoMiddleware } from "../src/middleware/todo-middleware.js";
-import { createKnowledgeMiddleware } from "../src/middleware/knowledge-middleware.js";
-import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
+import { TodoMiddleware } from "../src/middleware/todo-middleware.js";
+import { KnowledgeMiddleware } from "../src/middleware/knowledge-middleware.js";
+import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
+import { SkillMiddleware } from "../src/middleware/skill-middleware.js";
 import type { LLMRequest, LLMResponse, Model } from "../src/core/types/llm.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -79,7 +81,7 @@ async function scene1(): Promise<void> {
       ],
       seen,
     ),
-    middleware: [createTodoMiddleware()],
+    middleware: [new TodoMiddleware()],
     logger: silentLogger,
   });
   const out = await runWith(agent, "帮我跟踪调研竞品这件事");
@@ -106,7 +108,7 @@ async function scene2(): Promise<void> {
       seen,
     ),
     middleware: [
-      createKnowledgeMiddleware({
+      new KnowledgeMiddleware({
         documents: [
           "差旅报销制度：员工单次差旅报销上限为 8000 元，需在出差结束后 15 天内提交。",
           "考勤制度：迟到三次以上取消当月全勤奖。",
@@ -121,12 +123,12 @@ async function scene2(): Promise<void> {
   assert(system.includes("[知识库检索") && system.includes("8000"), "场景 2 RAG 未注入 system");
   assert(system.includes("相关度"), "场景 2 检索块缺相关度标注");
   assert(out.includes("8000"), `场景 2 输出 ${out}`);
-  console.log("✅ 场景 2（离线）KnowledgeBaseMiddleware：加知识库 = 加一个中间件（RAG 自动注入 + knowledge_search 工具）");
+  console.log("✅ 场景 2（离线）KnowledgeMiddleware：加知识库 = 加一个中间件（RAG 自动注入 + knowledge_search 工具）");
 }
 
 async function scene3(): Promise<void> {
-  // 收敛等价性：config.skills 糖与显式挂载的记忆中间件同源（内置扩展都是中间件；
-  // 记忆不再有 config 糖，统一经 createMemoryMiddleware 接入）
+  // 收敛等价性：一切皆中间件——技能（SkillMiddleware）与记忆（MemoryMiddleware）同源，
+  // 统一 new XxxMiddleware(...) 放进 middleware 数组显式挂载，AgentConfig 无技能/记忆糖
   const seen = { requests: [] as LLMRequest[] };
   let appended: string[] = [];
   const agent = new SEAgent({
@@ -140,16 +142,16 @@ async function scene3(): Promise<void> {
       ],
       seen,
     ),
-    skills: [
-      {
-        name: "weekly-report",
-        description: "周报撰写格式",
-        instructions: "# 周报格式\n1. 本周完成\n2. 下周计划",
-        dir: "/tmp/se-agent-demo-skills/weekly-report",
-      },
-    ],
     middleware: [
-      createMemoryMiddleware({
+      new SkillMiddleware([
+        {
+          name: "weekly-report",
+          description: "周报撰写格式",
+          instructions: "# 周报格式\n1. 本周完成\n2. 下周计划",
+          dir: "/tmp/se-agent-demo-skills/weekly-report",
+        },
+      ]),
+      new MemoryMiddleware({
         async load() {
           return [];
         },
@@ -168,7 +170,7 @@ async function scene3(): Promise<void> {
   assert(systemOf(seen.requests[2]).includes("load_skill") && systemOf(seen.requests[2]).includes("weekly-report"), "场景 3 技能索引未注入");
   assert(seen.requests[0].tools?.some((t) => t.name === "load_skill") === true, "场景 3 load_skill 未注册");
   assert(out2.includes("上一轮"), `场景 3 输出 ${out2}`);
-  console.log("✅ 场景 3（离线）收敛等价性：skills 糖与显式记忆中间件同源（记忆增量含 user 输入）");
+  console.log("✅ 场景 3（离线）收敛等价性：SkillMiddleware 与 MemoryMiddleware 同源显式挂载（记忆增量含 user 输入）");
 }
 
 async function scene4(): Promise<void> {
@@ -184,10 +186,10 @@ async function scene4(): Promise<void> {
           apiKey: process.env.SE_API_KEY!,
         }),
         middleware: [
-          createKnowledgeMiddleware({
+          new KnowledgeMiddleware({
             documents: ["差旅报销制度：员工单次差旅报销上限为 8000 元，需在出差结束后 15 天内提交。"],
           }),
-          createTodoMiddleware(),
+          new TodoMiddleware(),
         ],
         logger: silentLogger,
         maxSteps: 8,

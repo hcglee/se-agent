@@ -7,7 +7,7 @@
  *   SE_MODEL=deepseek-ai/DeepSeek-R1-0528-Qwen3-8B \
  *   npm run demo:01
  */
-import { retryMiddleware } from "../src/middleware/retry.js";
+import { RetryMiddleware } from "../src/middleware/retry.js";
 import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
 import { SEAgent } from "../src/runtime/agent.js";
@@ -29,7 +29,7 @@ const agent = new SEAgent({
   name: "chat-demo",
   systemPrompt: "你是 se-agent 的演示助手，回答简洁。",
   model,
-  middleware: [retryMiddleware()],
+  middleware: [new RetryMiddleware()],
   logger: silentLogger,
 });
 

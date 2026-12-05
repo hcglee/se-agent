@@ -40,8 +40,8 @@ import type {
 } from "../core/types/run.js";
 import type { ToolRegistry, ToolResult } from "../core/types/tool.js";
 import { ToolExecutor, type ExecutionOutcome } from "./tool-executor.js";
-import { createStructuredOutputMiddleware } from "../middleware/structured-output-middleware.js";
-import type { BackgroundTaskManager } from "./background-tasks.js";
+import { StructuredOutputMiddleware } from "../middleware/structured-output-middleware.js";
+import type { BackgroundTaskManager } from "../tools/background-tasks.js";
 
 export interface RunnerDeps {
   config: AgentConfig;
@@ -56,12 +56,12 @@ export interface RunnerDeps {
   stream: boolean;
   onMaxSteps: "fail" | "force_answer";
   parallelToolCalls: boolean;
-  /** 后台任务能力开关（AgentConfig.backgroundTasks）：false 时工具的 background 声明被无视，一律同步执行 */
+  /** 后台任务能力开关：middleware 里挂载了 BackgroundTaskMiddleware 即开启（false 时工具的 background 声明被无视，一律同步执行） */
   backgroundEnabled: boolean;
   /** 后台竞速阈值（毫秒，默认 2000）：background 工具阈值内完成则同步返回，超过才转后台 */
   backgroundThresholdMs: number;
-  /** Agent 级共享：后台任务跨 run 存活，task_wait 可在后续 run 中取结果 */
-  backgroundTasks: BackgroundTaskManager;
+  /** 后台任务管理器（装配期从 middleware 中的 BackgroundTaskMiddleware 实例发现接线；未挂载则缺省，backgroundEnabled=false） */
+  backgroundTasks?: BackgroundTaskManager;
   /** B 路线挂起快照的接收方（Agent 级暂存，供 resumeRun 恢复重放） */
   onPauseSnapshot?: (snapshot: SuspendedSnapshot) => void;
   /** 心跳间隔（秒），0 关闭；RunOptions.heartbeatOverride 优先 */
@@ -330,7 +330,7 @@ export class RunEngine {
   private attachStructuredMiddleware(): void {
     if (!this.init.schema || this.structuredAttached) return;
     this.structuredAttached = true;
-    const mw = createStructuredOutputMiddleware(this.init.schema);
+    const mw = new StructuredOutputMiddleware(this.init.schema);
     // registry 属 Agent 实例级共享（并发/后续 run 共用）：虚拟工具只注册一次，防重名冲突
     for (const t of mw.tools ?? []) {
       if (!this.deps.registry.has(t.name)) this.deps.registry.register(t);

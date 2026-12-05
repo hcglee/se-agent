@@ -85,7 +85,7 @@ se-agent 默认编排策略是 **ReAct**（Reason → Action → Observation →
 | `ToolContext` | 工具执行时拿到的上下文（run / callId / signal / suspend） | 第 3 章 |
 | `ReActStrategy` + `RunEngine` | 循环本体与步数控制 | 第 4 章 |
 | `parallelToolCalls` + `parallel` | 一轮多个 tool_calls 并发执行（工具级 `parallel: false` 独占） | 第 5 章 |
-| `backgroundTasks` + `backgroundThresholdMs` | 能力开关（默认 false）+ 竞速阈值（默认 2000ms）：快任务同步返回、慢任务后台化 | 第 6 章 |
+| 后台异步 = `new BackgroundTaskMiddleware(thresholdMs?)` | 挂载即开启（实例自持任务表、跨 run 存活）+ 竞速阈值 + `listBackgroundTasks`/`cancelBackgroundTask` UI 入口 | 第 6 章 |
 | `permission` | 工具级权限声明（内聚于工具定义：`"deny"` 静态禁用 / 函数动态决策） | 第 7 章 |
 | `RunOptions.context` | per-run 结构化上下文（依赖注入控制面） | 第 8 章 |
 | `ctx.suspend` / `run.resume` / `agent.resumeRun` | 任意点挂起与恢复 | 第 9 章 |
@@ -170,7 +170,7 @@ run_completed       （最终答案与步数）
 | `execute` | `(args: z.output<S>, ctx: ToolContext) => Promise<ToolOutput>` | ✓ | 执行体。`args` 为模型产出、经 schema 校验的强类型参数；`ctx` 见第 3 章 |
 | `permission` | `"deny" \| ToolPermission`（可选） | – | 权限管控，与工具声明内聚：不设置放行；`"deny"` 静态禁用；函数动态决策（approve / deny / modify，见第 7 章） |
 | `parallel` | `boolean`（可选，默认 `true`） | – | 并行安全性声明：`false` 时本调用独占执行、不与任何调用并发（见第 5 章） |
-| `background` | `boolean`（可选） | – | **可后台**声明：与 `backgroundThresholdMs`（默认 2000ms）竞速——阈值内完成同步返回结果，超过才转后台（立即返回 taskId 占位符、循环不阻塞）；仅在 `AgentConfig.backgroundTasks` 开启时生效（默认 false 时被无视、同步执行，见第 6 章） |
+| `background` | `boolean`（可选） | – | **可后台**声明：与竞速阈值（默认 2000ms）竞速——阈值内完成同步返回结果，超过才转后台（立即返回 taskId 占位符、循环不阻塞）；仅在挂载 `BackgroundTaskMiddleware` 时生效（未挂载被无视、同步执行，见第 6 章） |
 
 完整示例：
 
@@ -517,30 +517,32 @@ console.log(result.output); // 含 49 与 64
 
 ---
 
-## 6. 后台异步任务（backgroundTasks + task_status / task_wait）
+## 6. 后台异步任务（BackgroundTaskMiddleware + task_status / task_wait）
 
-### 6.1 能力开关（AgentConfig.backgroundTasks，默认 false）
+### 6.1 能力挂载（BackgroundTaskMiddleware，默认不挂载）
 
-后台执行是一个**独立能力**，在 SEAgent 上显式开启：
+后台执行是一个**独立能力 = 一个中间件**（一切皆中间件）：往 `middleware` 数组挂载即开启，不挂载即关闭：
 
 ```ts
+import { BackgroundTaskMiddleware } from "../src/index.js";
+
 const agent = new SEAgent({
-  backgroundTasks: true, // 默认 false
+  middleware: [new BackgroundTaskMiddleware()], // 不挂载 = 能力关闭
   tools: [square /* background: true */],
   ...
 });
 ```
 
-| 开关状态 | 行为 |
+| 挂载状态 | 行为 |
 |---|---|
-| `true` | `background: true` 的工具**后台化**：立即返回 taskId 占位符、循环不阻塞；自动注入 `task_status` / `task_wait` 工具 + 在 systemPrompt 末尾追加后台任务指引（`BACKGROUND_TASK_GUIDE`，与工具 description 双重说明） |
-| `false`（默认） | 工具声明 `background: true` **被无视**，一律同步执行；不注入任务工具与提示词 |
+| 已挂载 | `background: true` 的工具**后台化**：立即返回 taskId 占位符、循环不阻塞；自动注入 `task_status` / `task_wait` 工具 + 在 systemPrompt 末尾追加后台任务指引（`BACKGROUND_TASK_GUIDE`，与工具 description 双重说明） |
+| 未挂载（默认） | 工具声明 `background: true` **被无视**，一律同步执行；不注入任务工具与提示词 |
 
-设计取舍：默认关闭让大多数 Agent 的工具列表零噪音（不用后台就看不到 task_status/task_wait）；要用后台才显式开启——与 `parallelToolCalls` 同构的"能力级开关 + 声明级参数"模式。
+设计取舍：默认不挂载让大多数 Agent 的工具列表零噪音（不用后台就看不到 task_status/task_wait）；要用后台才挂载——"能力 = 一个中间件"模式（中间件实例自持任务表，跨 run 存活，Agent 装配期经 `instanceof` 发现接线）。
 
 ### 6.2 竞速分流：可后台，而非必后台
 
-`background: true` 表示工具**可以**后台执行，不是必须。执行器先同步执行，与 `AgentConfig.backgroundThresholdMs`（默认 2000ms）竞速：
+`background: true` 表示工具**可以**后台执行，不是必须。执行器先同步执行，与中间件的竞速阈值（构造参数，默认 2000ms）竞速：
 
 - **阈值内完成**（快任务）：直接同步返回结果——模型当场拿到答案，省掉一轮 task_wait 查询；
 - **超过阈值**（慢任务）：立即返回 taskId 占位符、循环不阻塞，任务真正转后台。
@@ -548,7 +550,7 @@ const agent = new SEAgent({
 ```
 调用 background 工具
       │ 同步执行开始
-      ├─ ≤ backgroundThresholdMs 完成 → 同步返回结果（与普通调用事件完全一致）
+      ├─ ≤ 竞速阈值（thresholdMs）完成 → 同步返回结果（与普通调用事件完全一致）
       └─ 超过阈值 → 占位符回填（tool_call_completed, background:true）→ 任务由 manager 接管
                         → 任务终态时再次广播（background:true）——两次事件 = 一次发起 + 一次终态
 ```
@@ -557,7 +559,7 @@ const agent = new SEAgent({
 
 ### 6.3 UI 观测/控制入口（给界面使用，不经过模型）
 
-`BackgroundTaskManager` 是 Agent 级单例（跨 run 存活），`SEAgent` 直接暴露两个方法：
+`BackgroundTaskManager` 由中间件实例自持（跨 run 存活；Agent 装配期经 `instanceof` 发现接线），`SEAgent` 直接暴露两个方法（未挂载时 list 返回空、cancel 返回 false）：
 
 | API | 用途 |
 |---|---|
@@ -577,7 +579,7 @@ UI 的典型接线：`for await` 事件流里 `ToolCallCompletedEvent.background
    ——对模型而言这次调用已经"完成"，循环继续推进。
 2. 注册**第一个** `background` 工具时，框架**自动注入** `task_status` / `task_wait` 两个配套工具（见第 11 章），模型用它们查询状态或等待结果；结果作为这两个工具自己的 tool 消息进入上下文——成对约束不被破坏。
 3. 任务真正完成 / 失败时，再次广播 `tool_call_completed`（`background: true`）——两次 background 事件 = 一次发起 + 一次终态。任务失败也记终态：`content` 为 `后台任务出错: <message>`，状态 `failed`；被 UI 取消则为 `cancelled`。
-4. **跨 run 存活**：`BackgroundTaskManager` 挂在 `SEAgent` 实例上——run 结束后任务继续跑，后续 run 里的 `task_wait` 依然能取到结果；晚于 run 结束的完成事件只进 EventBus，不再入已关闭的 run 队列。
+4. **跨 run 存活**：任务表由中间件实例自持（Agent 装配期发现接线）——run 结束后任务继续跑，后续 run 里的 `task_wait` 依然能取到结果；晚于 run 结束的完成事件只进 EventBus，不再入已关闭的 run 队列。
 
 ### 6.5 示例（examples/05 场景 1：竞速分流转后台 + UI 观测/控制）
 
@@ -597,8 +599,7 @@ const square = createTool({
 
 const agent = new SEAgent({
   name: "background-demo",
-  backgroundTasks: true,       // 能力开关（默认 false）
-  backgroundThresholdMs: 300,  // 竞速阈值：square 600ms > 300ms 才真正转后台
+  middleware: [new BackgroundTaskMiddleware(300)], // 挂载即开启；300 = 竞速阈值：square 600ms > 300ms 才真正转后台
   systemPrompt:
     "数学计算必须用 square 工具。square 会立即返回任务 ID；拿到任务 ID 后必须继续调用 task_wait 等待任务完成，把平方值告诉用户。回答用中文。",
   model,
@@ -626,8 +627,7 @@ console.log(result.output); // "12 的平方是 144"
 | API | 说明 |
 |---|---|
 | `tool.background: true` | 声明**可后台**：与阈值竞速（6.2），超过才转后台（`bgt_1` 起编号） |
-| `AgentConfig.backgroundTasks` | 能力开关（默认 false）：false 时声明被无视、同步执行 |
-| `AgentConfig.backgroundThresholdMs` | 竞速阈值（默认 2000ms），按工具典型耗时权衡 |
+| `new BackgroundTaskMiddleware(thresholdMs?)` | 挂载即开启（实例自持任务表）；`thresholdMs` 竞速阈值（默认 2000ms），按工具典型耗时权衡 |
 | `agent.listBackgroundTasks()` | UI 观测：全部任务快照（status / elapsedMs / result） |
 | `agent.cancelBackgroundTask(taskId, reason?)` | UI 控制：任务级 signal 中断执行，终态 `cancelled` 并广播事件 |
 | `task_status(taskId)` | 查询状态与结果，**不等待**立即返回；未知 taskId → `state: "error"`（`未知后台任务: x`） |
@@ -1139,7 +1139,7 @@ console.log(`收到 ${beats} 次心跳`); // 3 秒静默期 ≥ 2 次
 | `list()` | 全部工具（`Tool[]`） |
 | `schemas()` | 生成 `ToolSchema[]`（name / description / parameters）——即每次 `LLMRequest.tools` 的内容 |
 
-**task_status / task_wait 自动注入**（两条路径）：① `AgentConfig.backgroundTasks` 开启时，后台任务中间件经 `tools` 声明在**装配期**注册两个配套工具（第 6 章、[06 中间件](./06-middleware.md) 第 10 节）；② 动态注册路径 `agent.registerTool(tool)` 在注册**第一个 `background` 工具**且 `registry.has("task_status")` 为假时补注入 `createTaskTools(backgroundTasks)` 产出的两个工具。若你手动注册过同名工具，则以你的为准（可覆盖默认实现）；关闭开关时不注入，background 声明被无视。
+**task_status / task_wait 自动注入**（两条路径）：① 挂载 `BackgroundTaskMiddleware` 后，中间件经 `tools` 声明在**装配期**注册两个配套工具（第 6 章、[06 中间件](./06-middleware.md) 第 10 节）；② 动态注册路径 `agent.registerTool(tool)` 在注册**第一个 `background` 工具**且 `registry.has("task_status")` 为假时补注入 `createTaskTools(manager)` 产出的两个工具。若你手动注册过同名工具，则以你的为准（可覆盖默认实现）；未挂载中间件时不注入，background 声明被无视。
 
 ### 11.3 示例
 

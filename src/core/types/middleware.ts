@@ -74,9 +74,9 @@ export type ActingMiddleware = (
  * 这里用可选属性 + 运行时过滤实现）。这是内核之上唯一的"过程包裹"扩展点
  * （逐调用权限决策内聚在工具声明的 permission 字段，不属于包裹语义）。
  *
- * 能力收敛：内置扩展（技能/后台任务/记忆/知识库/todo）全部实现为本中间件
- * （skills / backgroundTasks 是组装糖，记忆经 createMemoryMiddleware 显式挂载）。
- * 加功能 = 写一个中间件 + 加载，核心循环不变。
+ * 能力收敛（一切皆中间件）：内置扩展（记忆/技能/后台任务/知识库/todo/结构化输出/
+ * 护栏/压缩/重试）全部是 AgentMiddleware 实现，统一 `new XxxMiddleware(...)` 放进
+ * config.middleware 显式挂载。加功能 = 写一个中间件 + 挂载，核心循环不变。
  */
 export interface AgentMiddleware {
   /** 日志与调试用 */

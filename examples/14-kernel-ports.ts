@@ -15,8 +15,8 @@
  * 运行：SE_BASE_URL=... SE_API_KEY=... SE_MODEL=... npm run demo:14（离线场景无需环境变量）
  */
 import {
-  createCompactionMiddleware,
-  createGuardrailMiddleware,
+  CompactionMiddleware,
+  GuardrailMiddleware,
   SHRUNK_MARK,
   estimateTokensOf,
   SEAgent,
@@ -25,7 +25,7 @@ import {
 } from "../src/index.js";
 import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
-import { createMemoryMiddleware } from "../src/middleware/memory-middleware.js";
+import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
 import type { AgentMiddleware } from "../src/core/types/middleware.js";
 import type { ChatMessage, LLMRequest, LLMResponse, Model } from "../src/core/types/llm.js";
 import type { Memory } from "../src/core/types/memory.js";
@@ -139,7 +139,7 @@ async function scene2(): Promise<void> {
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "不应被调用" }], seenIn),
     middleware: [
-      createGuardrailMiddleware({
+      new GuardrailMiddleware({
         input: (t) => (t.includes("机密") ? { action: "block", reason: "含敏感词" } : undefined),
       }),
     ],
@@ -156,7 +156,7 @@ async function scene2(): Promise<void> {
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "好的，访问密码是 123456。" }], seenOut),
     middleware: [
-      createGuardrailMiddleware({
+      new GuardrailMiddleware({
         output: (t) => (/密码|password/i.test(t) ? { action: "block", reason: "回复含凭据" } : undefined),
       }),
     ],
@@ -210,7 +210,7 @@ async function scene3(): Promise<void> {
   // 压缩：极小阈值 + 窄保护窗
   const compSeen = { requests: [] as LLMRequest[] };
   await collect(
-    makeAgent([createCompactionMiddleware({ maxInputTokens: 300, keepRecent: 6 }), probe(compSeen)]),
+    makeAgent([new CompactionMiddleware({ maxInputTokens: 300, keepRecent: 6 }), probe(compSeen)]),
     "跑二十轮数据汇总",
   );
 
@@ -269,7 +269,7 @@ async function scene4(): Promise<void> {
       name,
       systemPrompt: "你是助手。",
       model: fakeModel([{ text: "好的。" }], { requests: [] }),
-      middleware: [createMemoryMiddleware(createKVMemory(kv))],
+      middleware: [new MemoryMiddleware(createKVMemory(kv))],
       logger: silentLogger,
     });
   // run A：u1 会话 s1 写入偏好
@@ -280,7 +280,7 @@ async function scene4(): Promise<void> {
     name: "b",
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "蓝色。" }], seenB),
-    middleware: [createMemoryMiddleware(createKVMemory(kv))],
+    middleware: [new MemoryMiddleware(createKVMemory(kv))],
     logger: silentLogger,
   });
   await collect(agentB, "我最喜欢什么颜色？", { userId: "u1", sessionId: "s2" });
@@ -293,7 +293,7 @@ async function scene4(): Promise<void> {
     name: "c",
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "好的。" }], seenC),
-    middleware: [createMemoryMiddleware(createKVMemory(kv))],
+    middleware: [new MemoryMiddleware(createKVMemory(kv))],
     logger: silentLogger,
   });
   await collect(agentC, "我最喜欢什么颜色？", { userId: "u2", sessionId: "s3" });
@@ -310,7 +310,7 @@ async function scene5(): Promise<void> {
     name: "long-run",
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "制度长文".repeat(750) }], { requests: [] }),
-    middleware: [createMemoryMiddleware(mem)],
+    middleware: [new MemoryMiddleware(mem)],
     logger: silentLogger,
   });
   await collect(agent1, "记住我最喜欢的颜色是蓝色并整理全部制度", { userId: "u1", sessionId: "s1" });
@@ -321,8 +321,8 @@ async function scene5(): Promise<void> {
     systemPrompt: "你是助手。",
     model: fakeModel([{ text: "收到。" }], seen2),
     middleware: [
-      createMemoryMiddleware(mem),
-      createCompactionMiddleware({
+      new MemoryMiddleware(mem),
+      new CompactionMiddleware({
         maxInputTokens: 500,
         keepRecent: 12,
         summarize: async (dropped) => {

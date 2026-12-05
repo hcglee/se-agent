@@ -9,7 +9,6 @@ import type {
 } from "./llm.js";
 import type { ContentPart } from "./content.js";
 import type { Tool, ToolRegistry, ToolResult } from "./tool.js";
-import type { Skill } from "./skill.js";
 import type { AgentMiddleware } from "./middleware.js";
 import type { EventBus, Logger } from "./observability.js";
 import type { SEEvent, SeedEvent } from "./events.js";
@@ -117,13 +116,6 @@ export interface AgentConfig {
    */
   model: Model;
   tools?: Tool[];
-  /**
-   * 技能包（可选）：注册后自动注入 load_skill 工具并在 systemPrompt 末尾追加技能索引
-   * （沿用 backgroundTasks 的"提示词与工具 description 双重说明"模式）——模型按需
-   * load_skill 加载技能正文后再执行，索引常驻、正文按需，不占常驻上下文。
-   * 来源：loadSkills(dir) 或手工构造 Skill[]。
-   */
-  skills?: Skill[];
   /** 分阶段洋葱中间件（外→内）：可选实现 onLLMCall / onActing；不调 next 即接管该阶段 */
   middleware?: AgentMiddleware[];
   /** 默认 ReActStrategy；工厂函数会收到完整 config */
@@ -151,18 +143,6 @@ export interface AgentConfig {
    * 默认 15；设 0 关闭。RunOptions.heartbeatInterval 可单次覆盖。
    */
   heartbeatInterval?: number;
-  /**
-   * 后台任务能力开关（默认 false，显式开启）：
-   * - true：background:true 的工具后台化（立即返回 taskId 占位符，ReAct 循环不阻塞），
-   *   自动注入 task_status / task_wait 工具并在 systemPrompt 末尾追加后台任务指引
-   * - false（默认）：工具声明 background:true 被无视，一律同步执行；不注入任务工具与提示词
-   */
-  backgroundTasks?: boolean;
-  /**
-   * 后台竞速阈值（毫秒，默认 2000）：background 工具先同步执行，阈值内完成则直接返回
-   * 结果（省一轮 task_wait 查询），超过才真正转后台——"可后台"而非"必后台"。
-   */
-  backgroundThresholdMs?: number;
   /**
    * 事件队列缓冲上限（默认 2000）：`for await` 不消费事件时 Runner 会缓冲全部事件直到
    * run 结束——长时间流式任务（只 await run 取结果）内存会随 token 数增长。达到上限后

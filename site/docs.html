@@ -472,7 +472,7 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
             <tr><td class="first"><code>ToolContext</code></td><td>工具执行时拿到的上下文（run / callId / signal / suspend）</td></tr>
             <tr><td class="first"><code>ReActStrategy</code> + <code>RunEngine</code></td><td>循环本体与步数控制</td></tr>
             <tr><td class="first"><code>parallelToolCalls</code></td><td>一轮多个 tool_calls 并发执行（工具级 <code>parallel: false</code> 独占）</td></tr>
-            <tr><td class="first"><code>backgroundTasks</code> + <code>backgroundThresholdMs</code></td><td>能力开关（默认 false）+ 竞速阈值（默认 2000ms）：快任务同步返回、慢任务后台化</td></tr>
+            <tr><td class="first"><code>new BackgroundTaskMiddleware(thresholdMs?)</code></td><td>挂载即开启后台异步：竞速阈值内同步返回、超过后台化（03 章 7 节）</td></tr>
             <tr><td class="first"><code>permission</code></td><td>工具级权限声明，内聚于工具定义</td></tr>
             <tr><td class="first"><code>RunOptions.context</code></td><td>per-run 结构化上下文（依赖注入控制面）</td></tr>
             <tr><td class="first"><code>ctx.suspend</code> / <code>resume</code> / <code>resumeRun</code></td><td>任意点挂起与恢复</td></tr>
@@ -507,7 +507,7 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
             <tr><td class="first"><code>execute</code></td><td>✓</td><td>执行体，args 为经 schema 校验的强类型参数</td></tr>
             <tr><td class="first"><code>permission</code></td><td>–</td><td>权限管控：不设置放行；<code>"deny"</code> 静态禁用；函数动态决策（见 3.8）</td></tr>
             <tr><td class="first"><code>parallel</code></td><td>–（默认 true）</td><td>并行安全性声明：<code>false</code> 时本调用独占执行、不与任何调用并发</td></tr>
-            <tr><td class="first"><code>background</code></td><td>–</td><td>可后台声明：与阈值竞速，超过才转后台；仅在 <code>backgroundTasks</code> 开启时生效</td></tr>
+            <tr><td class="first"><code>background</code></td><td>–</td><td>可后台声明：与阈值竞速，超过才转后台；仅挂载 <code>BackgroundTaskMiddleware</code> 时生效</td></tr>
           </tbody>
         </table>
         <div class="codeblock"><div class="cb-head"><span>tool.ts</span><button class="copy">复制</button></div>
@@ -676,14 +676,13 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
         <p>示例 05 场景 2（slow_square 双调用）有断言：同轮 tool_call_started ≥ 2、最终答案包含 49 与 64——工具声明 <code class="inline">parallel: true</code>（默认即 true，显式声明以示文档化），run 以 <code class="inline">{ parallelToolCalls: true }</code> 发起。</p>
 
         <h3 id="ch03-7">后台异步任务</h3>
-        <p>后台执行是一个<b>独立能力</b>，在 SEAgent 上显式开启（<code class="inline">backgroundTasks: true</code>，默认 false）。false 时工具声明 <code class="inline">background: true</code> 被无视、一律同步执行，也不注入任务工具与提示词——让大多数 Agent 的工具列表零噪音。</p>
-        <p><b>竞速分流：可后台，而非必后台</b>。声明 background 的工具先同步执行，与 <code class="inline">backgroundThresholdMs</code>（默认 2000ms）竞速：<b>阈值内完成</b>（快任务）直接同步返回结果，省掉一轮 task_wait 查询；<b>超过阈值</b>（慢任务）立即返回 taskId 占位符、循环不阻塞，任务真正转后台。把"结果已经在手"的快任务强行转后台会浪费一轮模型查询——阈值按工具典型耗时权衡（demo 05 用 300ms 阈值配 600ms 的 square 演示转后台）。</p>
+        <p>后台执行是一个<b>独立能力 = 一个中间件</b>：往 <code class="inline">middleware</code> 数组挂载 <code class="inline">new BackgroundTaskMiddleware(thresholdMs?)</code> 即开启（一切皆中间件；实例自持跨 run 存活的任务表，Agent 装配期经 instanceof 发现接线）。不挂载时工具声明 <code class="inline">background: true</code> 被无视、一律同步执行，也不注入任务工具与提示词——让大多数 Agent 的工具列表零噪音。</p>
+        <p><b>竞速分流：可后台，而非必后台</b>。声明 background 的工具先同步执行，与竞速阈值（构造参数 <code class="inline">thresholdMs</code>，默认 2000ms）竞速：<b>阈值内完成</b>（快任务）直接同步返回结果，省掉一轮 task_wait 查询；<b>超过阈值</b>（慢任务）立即返回 taskId 占位符、循环不阻塞，任务真正转后台。把"结果已经在手"的快任务强行转后台会浪费一轮模型查询——阈值按工具典型耗时权衡（demo 05 用 300ms 阈值配 600ms 的 square 演示转后台）。</p>
         <table class="mini-tbl">
           <thead><tr><th>API</th><th>说明</th></tr></thead>
           <tbody>
             <tr><td class="first"><code>tool.background: true</code></td><td>声明可后台：与阈值竞速，超过才转后台（bgt_1 起编号）</td></tr>
-            <tr><td class="first"><code>AgentConfig.backgroundTasks</code></td><td>能力开关（默认 false）：false 时声明被无视、同步执行</td></tr>
-            <tr><td class="first"><code>AgentConfig.backgroundThresholdMs</code></td><td>竞速阈值（默认 2000ms），按工具典型耗时权衡</td></tr>
+            <tr><td class="first"><code>new BackgroundTaskMiddleware(thresholdMs?)</code></td><td>挂载即开启：thresholdMs 竞速阈值（默认 2000ms），按工具典型耗时权衡</td></tr>
             <tr><td class="first"><code>agent.listBackgroundTasks()</code></td><td>UI 观测：全部任务快照（status / elapsedMs / result），status 含 running / completed / failed / cancelled</td></tr>
             <tr><td class="first"><code>agent.cancelBackgroundTask(taskId, reason?)</code></td><td>UI 控制：任务级 signal 中断执行（run 不受影响），终态 cancelled 并广播事件</td></tr>
             <tr><td class="first"><code>task_status(taskId)</code></td><td>查询状态与结果，<b>不等待</b>立即返回；未知 taskId → error 结果</td></tr>
@@ -693,7 +692,7 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
         <ul>
           <li>注册<b>第一个</b> background 工具时，框架<b>自动注入</b> <code class="inline">task_status / task_wait</code> 两个配套工具，并在 systemPrompt 末尾追加后台任务指引（与工具 description 双重说明）。</li>
           <li><b>两次 background 事件 = 一次发起 + 一次终态</b>：占位符回填时广播 tool_call_completed(background:true)（UI 此刻可观测可取消），任务终态时再次广播。UI 接线即监听这两次事件。</li>
-          <li><b>跨 run 存活</b>：BackgroundTaskManager 挂在 SEAgent 实例上——run 结束后任务继续跑，后续 run 里的 task_wait 依然能取到结果；晚于 run 结束的完成事件只进 EventBus。</li>
+          <li><b>跨 run 存活</b>：任务表由中间件实例自持（Agent 装配期发现接线）——run 结束后任务继续跑，后续 run 里的 task_wait 依然能取到结果；晚于 run 结束的完成事件只进 EventBus。</li>
         </ul>
         <p><b>三种执行模式怎么选</b>：</p>
         <table class="mini-tbl">
@@ -965,7 +964,7 @@ run.<span class="fn">resume</span>(suspendId, data);    <span class="cmt">// 向
         <h3 id="ch04-6">运行中控制四件套</h3>
         <p>四个方法都是<b>同步调用、异步生效</b>——调用手里的只是"打标"，真正生效的时刻各不相同：</p>
         <ul>
-          <li><b>abort：立即取消</b>。内部 AbortController 触发，正在进行的 SSE 流 / 工具执行 / 进程内挂起等待都抛 CancelledError；终态 cancelled；也可经 <code class="inline">agent.run(input, { signal })</code> 由外部信号联动。取消错误永不被 retryMiddleware 重试。</li>
+          <li><b>abort：立即取消</b>。内部 AbortController 触发，正在进行的 SSE 流 / 工具执行 / 进程内挂起等待都抛 CancelledError；终态 cancelled；也可经 <code class="inline">agent.run(input, { signal })</code> 由外部信号联动。取消错误永不被 <code class="inline">RetryMiddleware</code> 重试。</li>
           <li><b>interrupt：步骤边界优雅暂停</b>。置位中断标记，当前步完整跑完（LLM 响应与工具结果均已入栈、状态一致）后在下一循环顶部暂停；终态 paused、事件 run_paused(reason: "interrupted")。与 abort 的本质区别是<b>状态一致性</b>。interrupt 产生的 paused <b>没有恢复 API</b>——"恢复重放"仅面向带 pending 挂起批次的持久化挂起。</li>
           <li><b>inject：随时插话（不中断循环）</b>。输入为字符串或多模态 parts 时自动包装为 user 消息入栈；每轮循环顶部 drain，下一次构建 LLM 请求前进入消息栈、模型立即可见；同时广播 message_injected。属于 HITL 的"插话模式"，与 interrupt（暂停模式）互补。</li>
           <li><b>resume：向进程内挂起点投喂数据</b>。服务于 persist: false 的进程内挂起：投喂数据后挂起处的 await 随即 resolve、循环继续；id 从 external_input_required 事件取，投递不存在的挂起点抛 SEError。持久化挂起走 <code class="inline">agent.resumeRun</code>（见 03 章）。</li>
@@ -1160,7 +1159,7 @@ result.output;            <span class="cmt">// 纯文本提取：只含 type: "t
           <li><a href="#ch06-1">三阶段：各自包裹什么</a></li>
           <li><a href="#ch06-2">AgentMiddleware 接口与三个 Scope</a></li>
           <li><a href="#ch06-3">next 补丁与短路接管</a></li>
-          <li><a href="#ch06-4">异常传播与内置 retryMiddleware</a></li>
+          <li><a href="#ch06-4">异常传播与内置 RetryMiddleware</a></li>
           <li><a href="#ch06-5">组合与顺序：洋葱实例</a></li>
           <li><a href="#ch06-6">与工具级 permission 的边界</a></li>
           <li><a href="#ch06-7">能力收敛与 API 速查</a></li>
@@ -1219,7 +1218,7 @@ result.output;            <span class="cmt">// 纯文本提取：只含 type: "t
 <span class="cmt">// mock 注入同款：process.env.MOCK_LLM 时直接给 scope.response 固定回复并 return（测试零成本、确定性输出）</span></code></pre></div>
         <p><b>⚠️ onActing 不建议完全短路</b>：最内层除了执行工具，还负责把结果<b>成对回填</b>为 tool 消息；ActingScope 不暴露消息栈，短路后框架无法替你回填——跳过执行会导致下一轮请求因消息不成对被服务商拒绝。想"跳过真实执行"请改写 calls 指向 mock 工具：<code class="inline">await next({ calls: patched })</code>，mock 工具照常执行并回填，成对约束不破坏。</p>
 
-        <h3 id="ch06-4">异常传播与内置 retryMiddleware</h3>
+        <h3 id="ch06-4">异常传播与内置 RetryMiddleware</h3>
         <p>内核异常沿洋葱链<b>向外传播</b>，每层 middleware 都可以捕获、记录、重试或转换后再抛（每次重试都是一次全新的内层调用，前置逻辑会重新执行）：</p>
         <div class="codeblock"><div class="cb-head"><span>resilient.ts</span><button class="copy">复制</button></div>
 <pre><code><span class="kw">const</span> resilient: <span class="type">AgentMiddleware</span> = {
@@ -1234,7 +1233,7 @@ result.output;            <span class="cmt">// 纯文本提取：只含 type: "t
     }
   },
 };</code></pre></div>
-        <p>onRun 是错误传播的<b>最后一站</b>：捕获记录后必须重新抛出；未被捕获的异常最终由 Runner 收敛为 run_failed / run_cancelled。内置 <code class="inline">retryMiddleware</code> 就是这个模式的实现——挂在 onLLMCall、指数退避、<b>仅对可重试错误</b>生效：</p>
+        <p>onRun 是错误传播的<b>最后一站</b>：捕获记录后必须重新抛出；未被捕获的异常最终由 Runner 收敛为 run_failed / run_cancelled。内置 <code class="inline">RetryMiddleware</code> 就是这个模式的实现——挂在 onLLMCall、指数退避、<b>仅对可重试错误</b>生效：</p>
         <table class="mini-tbl">
           <thead><tr><th>选项</th><th>默认</th><th>说明</th></tr></thead>
           <tbody>
@@ -1250,7 +1249,7 @@ result.output;            <span class="cmt">// 纯文本提取：只含 type: "t
 
         <h3 id="ch06-5">组合与顺序：洋葱实例</h3>
         <div class="codeblock"><div class="cb-head"><span>compose.ts</span><button class="copy">复制</button></div>
-<pre><code>middleware: [timing, <span class="fn">retryMiddleware</span>(), cache]
+<pre><code>middleware: [timing, <span class="kw">new</span> <span class="fn">RetryMiddleware</span>(), cache]
 <span class="cmt">// onLLMCall 调用路径：timing → retry → cache → Model</span></code></pre></div>
         <ul>
           <li><code class="inline">cache</code> 在<b>最内层</b>：短路时 retry / timing 看到的是"瞬间成功"——无重试、计时 ≈ 0；这正是期望行为（缓存命中不该触发退避等待）。</li>
@@ -1275,34 +1274,35 @@ result.output;            <span class="cmt">// 纯文本提取：只含 type: "t
         <p>一句话记忆：<b>改"过程"用 middleware，做"决策"用工具自己的 permission</b>。</p>
 
         <h3 id="ch06-7">能力收敛与 API 速查</h3>
-        <p>框架的扩展能力按判据收敛成三个层：<b>横切请求/工具数据流的 → 中间件</b>、<b>改变循环形状的 → 策略</b>、<b>状态机与运行中控制的 → 内核</b>。据此，内置扩展（技能 / 后台任务 / 记忆）全部重写为中间件，<code class="inline">AgentConfig.skills / backgroundTasks</code> 只是"组装内置中间件"的<b>声明式糖</b>——记忆无糖，经 <code class="inline">createMemoryMiddleware</code> 显式挂载（用户层在外，保证重试/包裹能覆盖内置行为）。Runner 里已不存在对这些能力的感知——<b>加功能 = 写一个中间件 + 加载</b>：</p>
+        <p>框架的扩展能力按判据收敛成三个层：<b>横切请求/工具数据流的 → 中间件</b>、<b>改变循环形状的 → 策略</b>、<b>状态机与运行中控制的 → 内核</b>。据此，内置扩展（记忆 / 技能 / 后台任务 / 知识库 / todo / 结构化输出 / 护栏 / 压缩 / 重试）全部实现为 <code class="inline">AgentMiddleware</code>，统一 <code class="inline">new XxxMiddleware(...)</code> 放进 <code class="inline">config.middleware</code> 显式挂载——<b>AgentConfig 没有任何能力糖</b>，数组顺序即洋葱层次（后台任务执行器接线由 SEAgent 经 <code class="inline">instanceof</code> 发现 <code class="inline">BackgroundTaskMiddleware</code> 实例完成）。Runner 里已不存在对这些能力的感知——<b>加功能 = 写一个中间件 + 挂载</b>：</p>
         <div class="codeblock"><div class="cb-head"><span>assemble.ts</span><button class="copy">复制</button></div>
-<pre><code><span class="kw">const</span> guard = <span class="fn">createGuardrailMiddleware</span>({
-  onInput: <span class="kw">async</span> (input) =&gt; input.<span class="fn">includes</span>(<span class="str">"暴力"</span>)
-    ? { decision: <span class="str">"block"</span>, reply: <span class="str">"这个问题我无法回答"</span> }
-    : { decision: <span class="str">"allow"</span> },
+<pre><code><span class="kw">const</span> guard = <span class="kw">new</span> <span class="fn">GuardrailMiddleware</span>({
+  input: <span class="kw">async</span> (input) =&gt; input.<span class="fn">includes</span>(<span class="str">"暴力"</span>)
+    ? { action: <span class="str">"block"</span>, reason: <span class="str">"涉及暴力内容"</span> }
+    : <span class="kw">undefined</span>,
 });
 
 <span class="kw">new</span> <span class="fn">SEAgent</span>({
   middleware: [
-    <span class="fn">createMemoryMiddleware</span>(memory),       <span class="cmt">// 记忆（09 章）</span>
-    <span class="fn">createSkillMiddleware</span>({ skills }),     <span class="cmt">// 技能（11 章）</span>
+    <span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(memory),      <span class="cmt">// 记忆（09 章）</span>
+    <span class="kw">new</span> <span class="fn">SkillMiddleware</span>(skills),       <span class="cmt">// 技能（11 章）</span>
     guard,                                  <span class="cmt">// 护栏：输入拦截短路（零真实请求）、输出拦截替换响应</span>
-    <span class="fn">createCompactionMiddleware</span>({ ... }),    <span class="cmt">// 循环内压缩：请求视图级，配对不拆</span>
+    <span class="kw">new</span> <span class="fn">CompactionMiddleware</span>({ ... }), <span class="cmt">// 循环内压缩：请求视图级，配对不拆</span>
   ],
 });</code></pre></div>
-        <p>内置中间件工厂一览：</p>
+        <p>内置中间件一览（一切皆中间件）：</p>
         <table class="mini-tbl">
-          <thead><tr><th>工厂</th><th>对应糖</th><th>做什么</th></tr></thead>
+          <thead><tr><th>中间件</th><th>挂载方式</th><th>做什么</th></tr></thead>
           <tbody>
-            <tr><td class="first"><code>createSkillMiddleware(skills)</code></td><td><code>config.skills</code></td><td>tools 声明 load_skill；每次 run 首次请求把技能索引追加进 system</td></tr>
-            <tr><td class="first"><code>createBackgroundTaskMiddleware(manager)</code></td><td><code>config.backgroundTasks</code></td><td>tools 声明 task_status/task_wait；首次请求追加后台任务指引</td></tr>
-            <tr><td class="first"><code>createMemoryMiddleware(memory)</code></td><td><code>middleware</code> 数组显式挂载（唯一接入方式）</td><td>onRun 前段 load / 后段用 scope.messages 落账；每次请求把跨 run 历史垫在 system 之后</td></tr>
-            <tr><td class="first"><code>createTodoMiddleware()</code></td><td>—（示范）</td><td>todo 工具 + 每步注入当前清单（完成态实时同步）</td></tr>
-            <tr><td class="first"><code>createKnowledgeMiddleware({ documents })</code></td><td>—（示范）</td><td>RAG 自动注入 + knowledge_search 工具（hashEmbedding 离线确定性）</td></tr>
-            <tr><td class="first"><code>createStructuredOutputMiddleware(schema)</code></td><td><code>RunOptions.schema</code></td><td>虚拟工具注入 + tool_choice 强制 + 解析回填 structuredOutput（08 章）</td></tr>
-            <tr><td class="first"><code>createGuardrailMiddleware({ input?, output? })</code></td><td>—（参考实现）</td><td>输入/输出护栏——护栏 = 洋葱中间件的端口证明，工具级管控仍归 Tool.permission</td></tr>
-            <tr><td class="first"><code>createCompactionMiddleware({...})</code></td><td>—（参考实现）</td><td>循环内上下文压缩：请求视图级（state 不动），user 轮边界裁剪 + 老工具结果收缩，配对不拆</td></tr>
+            <tr><td class="first"><code>new MemoryMiddleware(memory)</code></td><td><code>middleware</code> 数组</td><td>onRun 前段 load / 后段用 scope.messages 落账；每次请求把跨 run 历史垫在 system 之后</td></tr>
+            <tr><td class="first"><code>new SkillMiddleware(skills)</code></td><td><code>middleware</code> 数组</td><td>tools 声明 load_skill；每次 run 首次请求把技能索引追加进 system</td></tr>
+            <tr><td class="first"><code>new BackgroundTaskMiddleware(thresholdMs?)</code></td><td><code>middleware</code> 数组</td><td>tools 声明 task_status/task_wait；首次请求追加后台任务指引；实例自持任务表（跨 run 存活），Agent 装配期发现接线</td></tr>
+            <tr><td class="first"><code>new TodoMiddleware()</code></td><td>—（示范）</td><td>todo 工具 + 每步注入当前清单（完成态实时同步）</td></tr>
+            <tr><td class="first"><code>new KnowledgeMiddleware({ documents })</code></td><td>—（示范）</td><td>RAG 自动注入 + knowledge_search 工具（hashEmbedding 离线确定性）</td></tr>
+            <tr><td class="first"><code>new StructuredOutputMiddleware(schema)</code></td><td>通常经 <code>RunOptions.schema</code>（run 级糖）</td><td>虚拟工具注入 + tool_choice 强制 + 解析回填 structuredOutput（08 章）</td></tr>
+            <tr><td class="first"><code>new GuardrailMiddleware({ input?, output? })</code></td><td>—（参考实现）</td><td>输入/输出护栏——护栏 = 洋葱中间件的端口证明，工具级管控仍归 Tool.permission</td></tr>
+            <tr><td class="first"><code>new CompactionMiddleware({...})</code></td><td>—（参考实现）</td><td>循环内上下文压缩：请求视图级（state 不动），user 轮边界裁剪 + 老工具结果收缩，配对不拆</td></tr>
+            <tr><td class="first"><code>new RetryMiddleware(opts?)</code></td><td>—（内置）</td><td>指数退避重试：429/5xx/网络失败；取消不重试</td></tr>
           </tbody>
         </table>
         <ul>
@@ -1317,7 +1317,7 @@ result.output;            <span class="cmt">// 纯文本提取：只含 type: "t
             <tr><td class="first"><code>RunScope</code> / <code>next(patch?)</code></td><td>run 级作用域；scope.messages 由内核在收尾后填充本次增量</td></tr>
             <tr><td class="first"><code>LLMCallScope</code> / <code>next(patch?)</code></td><td>LLM 级作用域；短路须自行产出 scope.response</td></tr>
             <tr><td class="first"><code>ActingScope</code> / <code>next(patch?)</code></td><td>工具批次作用域；不建议完全短路（消息成对回填）</td></tr>
-            <tr><td class="first"><code>retryMiddleware(opts?)</code></td><td>内置指数退避重试：429/5xx/网络失败；取消不重试</td></tr>
+            <tr><td class="first"><code>new RetryMiddleware(opts?)</code></td><td>内置指数退避重试：429/5xx/网络失败；取消不重试</td></tr>
             <tr><td class="first"><code>appendToSystem / injectAfterSystem</code></td><td>指引注入 / 历史注入助手（system 居首保证）</td></tr>
             <tr><td class="first"><code>scope.error</code></td><td>各阶段自留的异常记录位（重试/审计用）</td></tr>
           </tbody>
@@ -1496,7 +1496,7 @@ parsed.data.age;  <span class="cmt">// number：28</span></code></pre></div>
         <p>围观事件同样可用：for await 里 <code class="inline">LLMRequestEvent</code> 的 <code class="inline">toolNames</code> 输出 <code class="inline">[generate_structured_response]</code>——虚拟工具已注入。</p>
 
         <h3 id="ch08-2">设计原理：虚拟工具 + tool_choice 强制</h3>
-        <p>传入 schema 后，本次 run 的<b>每一次</b> LLM 请求都被结构化输出中间件改写（<code class="inline">createStructuredOutputMiddleware</code>，RunOptions.schema 是它的 run 级糖；能力收敛后实现归 middleware，Runner 只认 <code class="inline">Tool.terminates</code> 终止协议）。中间件做两件事：</p>
+        <p>传入 schema 后，本次 run 的<b>每一次</b> LLM 请求都被结构化输出中间件改写（<code class="inline">StructuredOutputMiddleware</code>，RunOptions.schema 是它的 run 级糖；能力收敛后实现归 middleware，Runner 只认 <code class="inline">Tool.terminates</code> 终止协议）。中间件做两件事：</p>
         <ol>
           <li><b>注入虚拟工具</b>——追加到请求的 tools 列表末尾：<code class="inline">{ name: "generate_structured_response", description: "生成严格符合给定 JSON Schema 的结构化响应", parameters: &lt;你的 schema 原样透传&gt; }</code>。</li>
           <li><b>强制调用</b>——请求携带线上格式的 tool_choice：<code class="inline">{ type: "function", function: { name: "generate_structured_response" } }</code>。</li>
@@ -1530,7 +1530,7 @@ parsed.data.age;  <span class="cmt">// number：28</span></code></pre></div>
             <tr><td class="first">结果不是对象</td><td>schema 要求 object 但解析出 null / 数组 / 标量</td></tr>
           </tbody>
         </table>
-        <p>三种错误都经由 run_failed 事件、<code class="inline">result.status === "failed"</code>、<code class="inline">result.error</code> 暴露。<b>容错重试</b>：内置 retryMiddleware 帮不上忙（只重试网络类错误，SEError 不在其白名单）。但这三种 SEError 都抛自结构化中间件的 onLLMCall——<b>可以在自定义中间件里 try/catch 恢复</b>，还原请求视图再 <code class="inline">next()</code> 重试：</p>
+        <p>三种错误都经由 run_failed 事件、<code class="inline">result.status === "failed"</code>、<code class="inline">result.error</code> 暴露。<b>容错重试</b>：内置 RetryMiddleware 帮不上忙（只重试网络类错误，SEError 不在其白名单）。但这三种 SEError 都抛自结构化中间件的 onLLMCall——<b>可以在自定义中间件里 try/catch 恢复</b>，还原请求视图再 <code class="inline">next()</code> 重试：</p>
         <div class="codeblock"><div class="cb-head"><span>recover.ts</span><button class="copy">复制</button></div>
 <pre><code><span class="cmt">// 方式 B（进阶）：onLLMCall 内重试——三种 SEError 都抛自内层结构化中间件的 onLLMCall</span>
 <span class="kw">const</span> structuredRetry: <span class="type">AgentMiddleware</span> = {
@@ -1541,7 +1541,7 @@ parsed.data.age;  <span class="cmt">// number：28</span></code></pre></div>
       <span class="kw">await</span> <span class="fn">next</span>();
       <span class="kw">return</span>;
     } <span class="kw">catch</span> (e) {
-      <span class="kw">if</span> (!(e <span class="kw">instanceof</span> <span class="type">SEError</span>)) <span class="kw">throw</span> e;  <span class="cmt">// 网络类错误仍交给 retryMiddleware</span>
+      <span class="kw">if</span> (!(e <span class="kw">instanceof</span> <span class="type">SEError</span>)) <span class="kw">throw</span> e;  <span class="cmt">// 网络类错误仍交给 RetryMiddleware</span>
       scope.request = base;                  <span class="cmt">// 还原请求：剥掉上一轮已追加的虚拟工具，避免重复注入</span>
     }
     <span class="kw">return</span> <span class="fn">next</span>();                           <span class="cmt">// 再调 next() = 重跑内层链（重新请求 + 重新解析）</span>
@@ -1587,7 +1587,7 @@ parsed.data.age;  <span class="cmt">// number：28</span></code></pre></div>
         </ol></div>
 
         <h3 id="ch09-1">Memory 接口与接线</h3>
-        <p>接线在 <code class="inline">createMemoryMiddleware</code>——记忆的唯一接入方式（与护栏 / 循环内压缩等能力一致，统一放进 <code class="inline">middleware</code> 数组；实现归中间件，Runner 不再感知 memory），三个时机：</p>
+        <p>接线在 <code class="inline">MemoryMiddleware</code>——记忆的唯一接入方式（与护栏 / 循环内压缩等能力一致，`new MemoryMiddleware(memory)` 统一放进 <code class="inline">middleware</code> 数组；实现归中间件，Runner 不再感知 memory），三个时机：</p>
         <ul>
           <li><b>load(ctx)</b>：run 开始时调用（onRun 前段，先于策略循环）。返回的 ChatMessage[] 在<b>请求层</b>注入：每次 LLM 请求都把历史垫在 system 之后、本轮 user 输入之前——<code class="inline">[system, ...history, user]</code>。注入只改请求视图，state.messages（消息栈）只含本次 run 的对话——持久化快照与策略视图不受影响。摘要、知识检索结果都以带标记的 user 消息进入这个位置，模型把它当参考资料读。</li>
           <li><b>append(ctx, increment)</b>：run 结束后调用。increment 是本次 run <b>真实新增的对话轮次</b>（user 输入、assistant 响应、tool 消息），不含 system——load 注入的历史从不进消息栈，所以记忆里存的永远是"聊过什么"，不会把注入内容重复入库。</li>
@@ -1597,7 +1597,7 @@ parsed.data.age;  <span class="cmt">// number：28</span></code></pre></div>
         <h3 id="ch09-2">BufferMemory：对话记忆与多会话隔离</h3>
         <p>BufferMemory 在内存里维护<b>按会话分桶</b>的对话缓冲：同一 sessionId 连续 run 天然连续对话；<b>不同 sessionId 严格隔离</b>（同一 Agent 实例服务多个会话是 team / org / super-agent 组合层的常态，跨会话零串扰）：</p>
         <div class="codeblock"><div class="cb-head"><span>memory.ts</span><button class="copy">复制</button></div>
-<pre><code><span class="kw">import</span> { BufferMemory, createMemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
+<pre><code><span class="kw">import</span> { BufferMemory, MemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
 
 <span class="kw">const</span> memory = <span class="kw">new</span> <span class="fn">BufferMemory</span>({
   compression: { maxMessages: <span class="num">40</span>, keepRecent: <span class="num">8</span> },  <span class="cmt">// 超限触发压缩（可接摘要模型）</span>
@@ -1605,7 +1605,7 @@ parsed.data.age;  <span class="cmt">// number：28</span></code></pre></div>
 
 <span class="cmt">// 同一实例服务多会话：按 sessionId 分桶，跨会话零串扰</span>
 <span class="kw">const</span> agent = <span class="kw">new</span> <span class="fn">SEAgent</span>({ ...,
-  middleware: [<span class="fn">createMemoryMiddleware</span>(memory)] });
+  middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(memory)] });
 
 <span class="kw">await</span> agent.<span class="fn">run</span>(<span class="str">"请记住：我的工号是 E2048。"</span>, { sessionId: <span class="str">"alice"</span> });
 <span class="kw">await</span> agent.<span class="fn">run</span>(<span class="str">"请记住：我的工号是 B7701。"</span>, { sessionId: <span class="str">"bob"</span> });
@@ -1661,16 +1661,16 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
         <h3 id="ch09-5">composeMemories 与外部记忆端口</h3>
         <p>Runner 只接受一个 memory，多路记忆用 <code class="inline">composeMemories</code> 在接口层组合：load 结果按序拼接，append / clear 广播给全部成员：</p>
         <div class="codeblock"><div class="cb-head"><span>compose.ts</span><button class="copy">复制</button></div>
-<pre><code><span class="kw">import</span> { composeMemories, createMemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
+<pre><code><span class="kw">import</span> { composeMemories, MemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
 
 <span class="kw">const</span> agent = <span class="kw">new</span> <span class="fn">SEAgent</span>({
   name: <span class="str">"memory-demo"</span>,
   tools: [searchTool],
-  middleware: [<span class="fn">createMemoryMiddleware</span>(<span class="fn">composeMemories</span>(bufferMemory, vectorMemory))],
+  middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(<span class="fn">composeMemories</span>(bufferMemory, vectorMemory))],
 });
 <span class="cmt">// demo:09 真机断言：第二轮问"我的工号是多少？另外公司差旅报销上限是多少元？"</span>
 <span class="cmt">// 回答同时引用了对话记忆（E2048）与知识库事实（8000 元）——两路记忆同一次 run 共同生效</span></code></pre></div>
-        <p><b>外部记忆组件：端口模式（userId 寻址）</b>——生产级记忆 = 外部成熟组件实现 Memory 三钩子，经 createMemoryMiddleware 接入（放进 <code class="inline">middleware</code> 数组），内核零改动。组件寻址用 ctx 上的规范作用域键，约定<b>组件按 ctx.userId ?? ctx.sessionId 取键</b>：</p>
+        <p><b>外部记忆组件：端口模式（userId 寻址）</b>——生产级记忆 = 外部成熟组件实现 Memory 三钩子，经 MemoryMiddleware 接入（`new MemoryMiddleware(memory)` 放进 <code class="inline">middleware</code> 数组），内核零改动。组件寻址用 ctx 上的规范作用域键，约定<b>组件按 ctx.userId ?? ctx.sessionId 取键</b>：</p>
         <table class="mini-tbl">
           <thead><tr><th>键</th><th>来源</th><th>语义</th></tr></thead>
           <tbody>
@@ -1685,9 +1685,9 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
         <table class="mini-tbl">
           <thead><tr><th>记忆件</th><th>管什么</th><th>接入方式</th><th>特点</th></tr></thead>
           <tbody>
-            <tr><td class="first"><code>BufferMemory</code></td><td>对话记忆（聊过什么）</td><td><code>createMemoryMiddleware</code>（middleware 数组）</td><td>按 sessionId 分桶；store 背书跨进程；内置压缩（摘要 / 截断）</td></tr>
+            <tr><td class="first"><code>BufferMemory</code></td><td>对话记忆（聊过什么）</td><td><code>new MemoryMiddleware(...)</code>（middleware 数组）</td><td>按 sessionId 分桶；store 背书跨进程；内置压缩（摘要 / 截断）</td></tr>
             <tr><td class="first"><code>VectorMemory</code></td><td>知识记忆（库有什么）</td><td>同上</td><td>每轮自动注入 topK 命中；add() 显式填充，对话不自动入库</td></tr>
-            <tr><td class="first"><code>composeMemories(...)</code></td><td>多路组合</td><td>包一层交给 createMemoryMiddleware</td><td>load 按序拼接、append / clear 广播</td></tr>
+            <tr><td class="first"><code>composeMemories(...)</code></td><td>多路组合</td><td>包一层交给 new MemoryMiddleware(...)</td><td>load 按序拼接、append / clear 广播</td></tr>
             <tr><td class="first">外部 Memory 端口</td><td>生产级存储 / 用户画像</td><td>实现 load / append / clear 三钩子</td><td>Redis / pgvector / Mem0 / Zep 等，按 userId ?? sessionId 寻址</td></tr>
           </tbody>
         </table>
@@ -1935,7 +1935,7 @@ description: 公司周报格式规范：以【周报】开头、含"本周要点
 1. 第一行以【周报】开头；
 2. 第二行为"本周要点：&lt;一句话总结&gt;"；
 3. 写明数字的数据来源。</code></pre></div>
-        <p>frontmatter 支持 <code class="inline">键: 值</code> 简单行（复杂 YAML 不解析；name 缺省取目录名）。配置 <code class="inline">skills</code> 后 SEAgent 自动接线两件套（沿用 backgroundTasks 的"提示词与工具 description 双重说明"模式）：</p>
+        <p>frontmatter 支持 <code class="inline">键: 值</code> 简单行（复杂 YAML 不解析；name 缺省取目录名）。挂载 <code class="inline">new SkillMiddleware(skills)</code> 后自动接线两件套（"提示词与工具 description 双重说明"模式）：</p>
         <table class="mini-tbl">
           <thead><tr><th>注入</th><th>内容</th><th>作用</th></tr></thead>
           <tbody>
@@ -1956,7 +1956,7 @@ description: 公司周报格式规范：以【周报】开头、含"本周要点
 <span class="kw">const</span> agent = <span class="kw">new</span> <span class="fn">SEAgent</span>({
   systemPrompt: basePrompt + <span class="fn">skillsGuide</span>([mySkill]), <span class="cmt">// 手动组合也一等支持</span>
   tools: <span class="fn">createSkillTools</span>([mySkill]),
-  <span class="cmt">// 或直接 skills —— 自动完成索引注入 + load_skill 注册两件事</span>
+  <span class="cmt">// 或直接 new SkillMiddleware(skills) —— 自动完成索引注入 + load_skill 注册两件事</span>
 });</code></pre></div>
         <p>设计要点：<b>索引常驻、正文按需</b>——技能数量增长不影响每轮 token 开销；未命中技能名时回列可用技能（错误不中断循环原则，模型自我修正）。</p>
 
@@ -2254,16 +2254,16 @@ result.delegations; <span class="cmt">// [{ round, assignee, task, report, statu
         <h3 id="ch13-2">最小可用</h3>
         <div class="codeblock"><div class="cb-head"><span>super.ts</span><button class="copy">复制</button></div>
 <pre><code><span class="kw">import</span> { SEAgent, BufferMemory, createSuperAgent } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
-<span class="kw">import</span> { createMemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/middleware/memory-middleware.js"</span>;
+<span class="kw">import</span> { MemoryMiddleware } <span class="kw">from</span> <span class="str">"../src/middleware/memory-middleware.js"</span>;
 
 <span class="kw">const</span> sa = <span class="fn">createSuperAgent</span>({
   name: <span class="str">"研发值班"</span>,
   router: <span class="kw">new</span> <span class="fn">SEAgent</span>({ name: <span class="str">"路由"</span>, systemPrompt: <span class="str">"你只研判事件、决定是否开立工单，绝不执行修复。"</span>,
                         model: lightModel,
-                        middleware: [<span class="fn">createMemoryMiddleware</span>(<span class="kw">new</span> <span class="fn">BufferMemory</span>())] }),  <span class="cmt">// 轻量模型</span>
+                        middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(<span class="kw">new</span> <span class="fn">BufferMemory</span>())] }),  <span class="cmt">// 轻量模型</span>
   worker: <span class="kw">new</span> <span class="fn">SEAgent</span>({ name: <span class="str">"工程师"</span>, systemPrompt: <span class="str">"你是执行工程师…"</span>,
                         model: strongModel, tools: [...],
-                        middleware: [<span class="fn">createMemoryMiddleware</span>(<span class="kw">new</span> <span class="fn">BufferMemory</span>())] }), <span class="cmt">// 强模型</span>
+                        middleware: [<span class="kw">new</span> <span class="fn">MemoryMiddleware</span>(<span class="kw">new</span> <span class="fn">BufferMemory</span>())] }), <span class="cmt">// 强模型</span>
   policy: { version: <span class="str">"v1"</span>, gate: (t) =&gt; (t.actor === <span class="str">"ci-bot"</span> ? <span class="kw">false</span> : <span class="kw">true</span>) },
   onReply: (r) =&gt; <span class="fn">imReply</span>(r.threadKey, r.text),   <span class="cmt">// Channel 写回（缺省只落账）</span>
 });
@@ -2401,7 +2401,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
           <thead><tr><th>Harness² 组件</th><th>SEAgent 对应</th><th>状态</th></tr></thead>
           <tbody>
             <tr><td class="first">system prompt</td><td>AgentConfig.systemPrompt</td><td>有，缺 HarnessProfile 序列化表示</td></tr>
-            <tr><td class="first">guardrails</td><td><code>createGuardrailMiddleware</code>（06 章参考实现）</td><td>对等</td></tr>
+            <tr><td class="first">guardrails</td><td><code>new GuardrailMiddleware(...)</code>（06 章参考实现）</td><td>对等</td></tr>
             <tr><td class="first">memory</td><td>BufferMemory 按会话分桶 / VectorMemory（09 章）</td><td>对等——分桶恰好是 Probe 对照隔离的天然地基</td></tr>
             <tr><td class="first">skills</td><td><code>loadSkills</code> + <code>load_skill</code>（11 章）</td><td>对等——SKILL.md 本就是文件挂载，与"组件文件化"同构</td></tr>
             <tr><td class="first">tool guidance</td><td>散落于 tool.description / systemPrompt</td><td>演进为独立组件</td></tr>

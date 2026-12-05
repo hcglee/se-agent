@@ -1,5 +1,5 @@
 import { CancelledError } from "../core/errors.js";
-import type { AgentMiddleware } from "../core/types/middleware.js";
+import type { AgentMiddleware, LLMMiddleware } from "../core/types/middleware.js";
 
 export interface RetryOptions {
   /** 最大重试次数（不含首次），默认 2 */
@@ -20,25 +20,29 @@ function isRetryable(e: unknown): boolean {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** 内置重试中间件：指数退避，仅对网络类错误/429/5xx 重试，取消错误不重试 */
-export function retryMiddleware(opts: RetryOptions = {}): AgentMiddleware {
-  const maxRetries = opts.maxRetries ?? 2;
-  const backoffMs = opts.backoffMs ?? 300;
-  return {
-    name: "retry",
-    onLLMCall: async (scope, next) => {
-      let attempt = 0;
-      while (true) {
-        try {
-          scope.error = undefined;
-          await next();
-          return;
-        } catch (e) {
-          if (attempt >= maxRetries || !isRetryable(e)) throw e;
-          scope.error = e;
-          attempt++;
-          await sleep(backoffMs * 2 ** (attempt - 1));
-        }
+export class RetryMiddleware implements AgentMiddleware {
+  readonly name = "retry";
+  private readonly maxRetries: number;
+  private readonly backoffMs: number;
+
+  constructor(opts: RetryOptions = {}) {
+    this.maxRetries = opts.maxRetries ?? 2;
+    this.backoffMs = opts.backoffMs ?? 300;
+  }
+
+  onLLMCall: LLMMiddleware = async (scope, next) => {
+    let attempt = 0;
+    while (true) {
+      try {
+        scope.error = undefined;
+        await next();
+        return;
+      } catch (e) {
+        if (attempt >= this.maxRetries || !isRetryable(e)) throw e;
+        scope.error = e;
+        attempt++;
+        await sleep(this.backoffMs * 2 ** (attempt - 1));
       }
-    },
+    }
   };
 }

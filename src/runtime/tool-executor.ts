@@ -8,7 +8,7 @@
  * - 分段并发（parallelToolCalls 开启）：连续的 parallel !== false 调用并发执行，
  *   parallel === false 的调用独占执行（期间不与任何调用并发）；事件随完成交错发射，
  *   tool 消息仍按调用顺序回填，观察顺序确定。
- * - 后台竞速（backgroundTasks 开启 + tool.background）：执行体与 backgroundThresholdMs
+ * - 后台竞速（挂载 BackgroundTaskMiddleware + tool.background）：执行体与 backgroundThresholdMs
  *   竞速——阈值内完成直接同步返回（省一轮查询），超时转后台：立即返回 taskId 引导消息，
  *   任务由 BackgroundTaskManager 接管，真正完成时才广播 tool_call_completed(background:true)。
  *
@@ -32,15 +32,16 @@ import type {
   ToolStreamChunk,
   ToolPermissionDecision,
 } from "../core/types/tool.js";
-import type { BackgroundTaskManager } from "./background-tasks.js";
+import type { BackgroundTaskManager } from "../tools/background-tasks.js";
 
 export type EmitFn = (event: SeedEvent) => void;
 
 export interface ExecutorOptions {
   /** 一轮多个 tool_calls 是否并发执行（默认 false 串行；开启时按 tool.parallel 分段调度） */
   parallel?: boolean;
-  background: BackgroundTaskManager;
-  /** 后台任务能力开关（AgentConfig.backgroundTasks）：false 时 tool.background 声明被无视，一律同步执行 */
+  /** 后台任务管理器（BackgroundTaskMiddleware 实例自持，Agent 装配期发现接线；挂载时必有） */
+  background?: BackgroundTaskManager;
+  /** 后台任务能力开关（middleware 挂载 BackgroundTaskMiddleware）：false 时 tool.background 声明被无视，一律同步执行 */
   backgroundEnabled?: boolean;
   /** 后台竞速阈值（毫秒，默认 2000）：background 工具阈值内完成则同步返回结果，超过才转后台 */
   backgroundThresholdMs: number;
@@ -157,7 +158,7 @@ export class ToolExecutor {
 
     this.emit({ type: "tool_call_started", step, call });
 
-    // ---------- 后台竞速分流（仅 backgroundTasks 开启时生效；否则声明被无视，同步执行） ----------
+    // ---------- 后台竞速分流（仅挂载 BackgroundTaskMiddleware 时生效；否则声明被无视，同步执行） ----------
     // background 表示"可以后台"而非"必须后台"：先同步执行并与阈值竞速——阈值内完成直接
     // 返回结果（省一轮 task_wait 查询）；超时转后台（立即返回 taskId 占位符）。
     if (tool?.background && this.opts.backgroundEnabled) {
@@ -248,7 +249,7 @@ export class ToolExecutor {
     ctx: RunContext,
     step: number,
   ): Promise<ToolResult> {
-    const handle = this.opts.background.begin({
+    const handle = this.opts.background!.begin({
       name: call.name, callId: call.id, step, ctx, emit: this.emit,
     });
     // 执行体用任务级 signal（cancel() / run abort 均可中断）；流式工具的 delta 在竞速窗口

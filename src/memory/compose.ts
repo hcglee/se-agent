@@ -1,5 +1,5 @@
 /**
- * 多记忆组合（接口级 compose）：把多个 Memory 合成一个交给 createMemoryMiddleware——
+ * 多记忆组合（接口级 compose）：把多个 Memory 合成一个交给 MemoryMiddleware——
  * Runner 仍只调一次 load/append。load 结果按顺序拼接（如 BufferMemory 的对话历史 +
  * VectorMemory 的知识注入），append/clear 广播给全部成员。
  */
