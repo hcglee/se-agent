@@ -108,7 +108,13 @@ export function normalizeDecision(output: unknown, fallback: Decision): Decision
     if (!task) return withReason({ kind: "ignore", reason: "accept 缺少 task，按 ignore 落账" });
     return withReason({ kind: "accept", task });
   }
-  if (raw.decision === "ignore") return withReason({ kind: "ignore" });
+  if (raw.decision === "ignore") {
+    // 自洽性自愈：schema 约定 task 仅在 accept 时填写——模型把枚举值判反（reason/task 语义
+    // 都是"该开单"却选了 ignore）是弱模型常见手滑，此时按 accept 落账而非丢触发
+    const task = typeof raw.task === "string" ? raw.task.trim() : "";
+    if (task) return withReason({ kind: "accept", task });
+    return withReason({ kind: "ignore" });
+  }
   return { ...fallback, reason: `研判输出无效：decision=${String(raw.decision).slice(0, 40)}` };
 }
 

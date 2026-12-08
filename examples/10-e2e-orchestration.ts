@@ -243,7 +243,9 @@ async function scene4(model: Model, bus: EventBusImpl, vectorStore: InMemoryVect
     off();
     const linked = [...childRuns].some((pair) => pair.startsWith(result.runId));
     console.log(`第 ${attempt} 次尝试：[${result.status}] ${(result.output ?? "").slice(0, 80)}`);
-    if (result.status === "completed" && (result.output ?? "").includes("8000") && linked) {
+    // 金额匹配兼容千分位写法（部分模型输出 "8,000" 而非 "8000"）
+    const amountOk = (result.output ?? "").replace(/,/g, "").includes("8000");
+    if (result.status === "completed" && amountOk && linked) {
       console.log(`✅ 场景 4（真机）委派树：子 run 事件 parentRunId=父 runId（${result.runId.slice(0, 8)}…），父转述答案含报销上限`);
       return true;
     }

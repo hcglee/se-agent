@@ -53,7 +53,6 @@ const KNOWLEDGE = [
   "访客进入办公室需要在前台登记，并由对接人带领。",
   "公司服务器例行维护时间为每周日 02:00-04:00。",
 ];
-const searchTool = createKnowledgeSearchTool({ store: vectorStore, embed, topK: 2 });
 
 // ---------- 断言辅助 ----------
 
@@ -317,9 +316,9 @@ async function scene2(): Promise<boolean> {
     systemPrompt:
       "你是公司助手。回答用中文，简洁准确。涉及公司制度、产品等事实信息时，使用知识库资料或 knowledge_search 工具查询。",
     model,
-    tools: [searchTool],
     // 多记忆组合：对话记忆（MemoryMiddleware）+ 知识注入（KnowledgeMiddleware）各挂一个中间件，
-    // 洋葱序天然成立——历史垫在 system 之后，知识块追加进 system，互不冲突
+    // 洋葱序天然成立——历史垫在 system 之后，知识块追加进 system，互不冲突。
+    // knowledge_search 工具由 KnowledgeMiddleware 自动挂载，无需再显式传（重名会被注册表拒绝）
     middleware: [
       new MemoryMiddleware(), // 进程内对话记忆；跨进程时传 { store } 背书（见示例 08）
       new KnowledgeMiddleware({ documents: KNOWLEDGE, store: vectorStore, embed, topK: 3 }),

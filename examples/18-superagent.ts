@@ -393,7 +393,7 @@ async function scene4(): Promise<void> {
       const router = new SEAgent({
         name: "路由",
         systemPrompt:
-          "你是研发值班 Super-agent 的常驻路由会话。你只研判事件线程并决定是否开立修复工单，绝不执行修复。只有明确的故障/缺陷/任务报告才 accept；寒暄、通知、噪音一律 ignore。",
+          "你是研发值班 Super-agent 的常驻路由会话。你只研判事件线程并决定是否开立修复工单，绝不执行修复。只有明确的故障/缺陷/任务报告才 accept；寒暄、通知、噪音一律 ignore。注意：decision 与语义必须一致——判定要开单修复时必须输出 decision=accept 并同时给出 task 字段；输出 decision=ignore 时绝不允许填写 task。",
         model: makeModel(),
         logger: silentLogger,
         maxSteps: 3,
