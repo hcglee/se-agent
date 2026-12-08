@@ -38,15 +38,25 @@ async function main(): Promise<number> {
   console.log("=== A. 流式对话（思考链 + 文本 delta） ===");
   const run = agent.run("你好，请用两三句话介绍你自己。");
   let output = "";
+  let inReasoning = false;
   for await (const ev of run) {
     // instanceof 判别事件子类：收窄即得完整字段类型
     if (ev instanceof ReasoningDeltaEvent) {
-      process.stdout.write(`\x1b[2m💭${ev.delta}\x1b[0m`);
+      if (!inReasoning) {
+        inReasoning = true;
+        process.stdout.write("\x1b[2m┌────── 思考过程 ──────┐\x1b[0m\n");
+      }
+      process.stdout.write(`\x1b[2m${ev.delta}\x1b[0m`);
     } else if (ev instanceof TextDeltaEvent) {
+      if (inReasoning) {
+        inReasoning = false;
+        process.stdout.write("\n\x1b[2m└────── 思考结束 ──────┘\x1b[0m\n");
+      }
       output += ev.delta;
       process.stdout.write(ev.delta);
     }
   }
+  if (inReasoning) process.stdout.write("\n\x1b[2m└────── 思考结束 ──────┘\x1b[0m\n");
   process.stdout.write("\n");
   const result = await run; // 唯一取结果方式：await run（Thenable）
   if (result.status !== "completed" || !output.trim()) {
@@ -58,14 +68,29 @@ async function main(): Promise<number> {
   // B. abort：收到首个文本 delta 后立即取消，流式生成中途停下
   console.log("\n=== B. abort 取消 ===");
   const run2 = agent.run("请写一段 200 字左右描写秋天的短文。");
+  let inReasoning2 = false;
   let aborted = false;
   for await (const ev of run2) {
-    if (ev instanceof TextDeltaEvent && !aborted) {
-      aborted = true;
-      run2.abort("演示取消");
+    if (ev instanceof ReasoningDeltaEvent) {
+      if (!inReasoning2) {
+        inReasoning2 = true;
+        process.stdout.write("\x1b[2m┌────── 思考过程 ──────┐\x1b[0m\n");
+      }
+      process.stdout.write(`\x1b[2m${ev.delta}\x1b[0m`);
+    } else if (ev instanceof TextDeltaEvent) {
+      if (inReasoning2) {
+        inReasoning2 = false;
+        process.stdout.write("\n\x1b[2m└────── 思考结束 ──────┘\x1b[0m\n");
+      }
+      if (!aborted) {
+        aborted = true;
+        run2.abort("演示取消");
+      }
     }
     if (ev instanceof RunCancelledEvent) console.log("收到 run_cancelled:", ev.reason);
   }
+  if (inReasoning2) process.stdout.write("\n\x1b[2m└────── 思考结束 ──────┘\x1b[0m\n");
+  process.stdout.write("\n");
   const result2 = await run2;
   if (result2.status !== "cancelled") {
     console.error("❌ B 阶段应为 cancelled，实际:", result2.status);

@@ -84,7 +84,7 @@ npm run demo:01
 
 这会运行 `examples/01-chat-stream.ts`，包含三个阶段：
 
-- **A. 流式对话**：思考模型会先输出暗色 `💭` 前缀的思考链（`reasoning` delta），再输出正文（`text` delta），最后打印 usage；
+- **A. 流式对话**：思考模型会先输出暗色框线隔离的思考链（`reasoning` delta，`┌────── 思考过程 ──────┐` … `└────── 思考结束 ──────┘`），再输出正文（`text` delta），最后打印 usage；
 - **B. abort 取消**：收到第一个文本增量后立即调用 `run.abort()`，验证流式中途取消得到 `cancelled` 终态；
 - **C. 深度思考开关**：**仅当额外设置了 `SE_THINKING_MODEL`**（如 `Qwen/Qwen3-8B`）时才运行——同一模型分别用 `{ enable_thinking: true }` / `{ enable_thinking: false }` 各跑一次，断言思考片段数从"有"变"没有"。未设置该变量时此阶段自动跳过，属正常行为。
 

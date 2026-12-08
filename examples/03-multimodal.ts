@@ -6,7 +6,7 @@
  *   SE_MODEL=Qwen/Qwen3-VL-8B-Instruct \
  *   npm run demo:03
  */
-import { TextDeltaEvent } from "../src/core/types/events.js";
+import { ReasoningDeltaEvent, TextDeltaEvent } from "../src/core/types/events.js";
 import { createModel } from "../src/protocol/chat-provider.js";
 import { silentLogger } from "../src/observability/logger.js";
 import { SEAgent } from "../src/runtime/agent.js";
@@ -40,12 +40,24 @@ async function main(): Promise<number> {
   ]);
 
   let output = "";
+  let inReasoning = false;
   for await (const ev of run) {
-    if (ev instanceof TextDeltaEvent) {
+    if (ev instanceof ReasoningDeltaEvent) {
+      if (!inReasoning) {
+        inReasoning = true;
+        process.stdout.write("\x1b[2m┌────── 思考过程 ──────┐\x1b[0m\n");
+      }
+      process.stdout.write(`\x1b[2m${ev.delta}\x1b[0m`);
+    } else if (ev instanceof TextDeltaEvent) {
+      if (inReasoning) {
+        inReasoning = false;
+        process.stdout.write("\n\x1b[2m└────── 思考结束 ──────┘\x1b[0m\n");
+      }
       output += ev.delta;
       process.stdout.write(ev.delta);
     }
   }
+  if (inReasoning) process.stdout.write("\n\x1b[2m└────── 思考结束 ──────┘\x1b[0m\n");
   process.stdout.write("\n");
   const result = await run; // 唯一取结果方式：await run（Thenable）
   console.log(`status=${result.status} steps=${result.steps}`);

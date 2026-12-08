@@ -88,14 +88,24 @@ const agent = new SEAgent({
 // A. 流式对话：思考模型先吐 reasoning_content（思考链），再吐 content（正文）
 const run = agent.run("你好，请用两三句话介绍你自己。");
 let output = "";
+let inReasoning = false;
 for await (const ev of run) {
   if (ev instanceof ReasoningDeltaEvent) {
-    process.stdout.write(`\x1b[2m💭${ev.delta}\x1b[0m`);   // 思考链：暗色前缀
+    if (!inReasoning) {                                        // 思考链开始：暗色框线隔离
+      inReasoning = true;
+      process.stdout.write("\x1b[2m┌────── 思考过程 ──────┐\x1b[0m\n");
+    }
+    process.stdout.write(`\x1b[2m${ev.delta}\x1b[0m`);         // 思考链：暗色输出
   } else if (ev instanceof TextDeltaEvent) {
+    if (inReasoning) {                                         // 首个正文 delta：收尾框线
+      inReasoning = false;
+      process.stdout.write("\n\x1b[2m└────── 思考结束 ──────┘\x1b[0m\n");
+    }
     output += ev.delta;
-    process.stdout.write(ev.delta);                        // 正文：原样输出
+    process.stdout.write(ev.delta);                            // 正文：原样输出
   }
 }
+if (inReasoning) process.stdout.write("\n\x1b[2m└────── 思考结束 ──────┘\x1b[0m\n");
 process.stdout.write("\n");
 const result = await run;                                   // 唯一取结果方式
 console.log(`[usage] prompt=${result.usage?.promptTokens} completion=${result.usage?.completionTokens} steps=${result.steps}`);

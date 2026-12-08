@@ -125,7 +125,7 @@ npm run demo:01  <span class="cmt"># 全部通过 → ✅ 示例 01 通过（流
           </tbody>
         </table>
         <ul>
-          <li><b>A. 流式对话</b>：思考模型先输出暗色 💭 前缀的思考链（reasoning delta），再输出正文（text delta），最后打印 usage。</li>
+          <li><b>A. 流式对话</b>：思考模型先输出暗色框线隔离的思考链（reasoning delta，┌─ 思考过程 ─┐ … └─ 思考结束 ─┘），再输出正文（text delta），最后打印 usage。</li>
           <li><b>B. abort 取消</b>：收到第一个文本增量后立即 <code class="inline">run.abort()</code>，验证流式中途取消得到 cancelled 终态。</li>
           <li><b>C. 深度思考开关</b>：仅当额外设置了 <code class="inline">SE_THINKING_MODEL</code> 才运行——同一模型分别用 <code class="inline">{ enable_thinking: true / false }</code> 各跑一次。未设置时此阶段<b>门控跳过</b>，属正常行为不是 bug。</li>
         </ul>
