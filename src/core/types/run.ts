@@ -261,7 +261,7 @@ export interface AgentRun extends AsyncIterable<SEEvent>, PromiseLike<AgentRunRe
 }
 
 /** 结构化子 Agent 类型：createAgentTool 只依赖它，避免 tools→runtime 反向依赖（Step4） */
-export interface AgentLike {
+export interface AnyAgent {
   readonly name: string;
   run(input: string, opts?: RunOptions): AgentRun;
 }

@@ -1,6 +1,6 @@
 /**
  * 异构子 Agent 适配：子 Agent 不必是 SEAgent——任意 agent（其他框架的对象、规则引擎、
- * 远端 HTTP 服务）只要收敛到一个执行函数，createForeignAgent 就把它包装成 AgentLike
+ * 远端 HTTP 服务）只要收敛到一个执行函数，createForeignAgent 就把它包装成 AnyAgent
  * （createAgentTool 可直接包装成工具），并把执行过程/结果转换为带 parentRunId 的
  * SEAgent 事件——适配产生的事件进委派树，父 Agent 的观测体验与原生子 Agent 完全一致。
  *
@@ -25,7 +25,7 @@ import {
 import type { SEEvent, SEEventBase } from "../core/types/events.js";
 import type { TokenUsage } from "../core/types/llm.js";
 import type { EventBus } from "../core/types/observability.js";
-import type { AgentLike, AgentRun, AgentRunResult, RunOptions, RunStatus } from "../core/types/run.js";
+import type { AnyAgent, AgentRun, AgentRunResult, RunOptions, RunStatus } from "../core/types/run.js";
 
 /** 异构 agent 的统一结果结构（handler 负责把任意框架/远端的返回收敛到这里） */
 export interface ForeignAgentResult {
@@ -60,10 +60,10 @@ export interface ForeignAgentOptions {
 }
 
 /**
- * 把任意异构 agent 包装成 AgentLike：run() 返回轻量 AgentRun（ForeignAgentRun），
+ * 把任意异构 agent 包装成 AnyAgent：run() 返回轻量 AgentRun（ForeignAgentRun），
  * 事件（run_started → llm_text_delta* → 终态）同步进 eventBus 成委派树。
  */
-export function createForeignAgent(options: ForeignAgentOptions): AgentLike {
+export function createForeignAgent(options: ForeignAgentOptions): AnyAgent {
   return {
     name: options.name,
     run(input: string, runOpts?: RunOptions): AgentRun {
@@ -95,10 +95,10 @@ export interface RemoteAgentOptions {
 
 /**
  * 远端 HTTP agent 适配器：POST JSON 调用远端 agent 服务（自研 fetch，零 SDK），
- * 同样产出 AgentLike——远端 agent 在委派树里就是一个普通子节点。
+ * 同样产出 AnyAgent——远端 agent 在委派树里就是一个普通子节点。
  * 远端若支持流式，可在 handler 自行调 emitText 透传（SSE 增量解析在 backlog）。
  */
-export function createRemoteAgent(options: RemoteAgentOptions): AgentLike {
+export function createRemoteAgent(options: RemoteAgentOptions): AnyAgent {
   const buildRequest =
     options.buildRequest ?? ((task, context) => ({ task, ...(context ? { context } : {}) }));
   const parseResponse =

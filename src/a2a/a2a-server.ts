@@ -32,7 +32,7 @@ import {
   restHandler,
   UserBuilder,
 } from "@a2a-js/sdk/server/express";
-import type { AgentLike, AgentRunResult } from "../core/types/run.js";
+import type { AnyAgent, AgentRunResult } from "../core/types/run.js";
 
 // ---------- protobuf-es 构造糖 ----------
 // SDK 的消息类型由 protobuf 生成：未设置的 optional 字段在 JSON 线上序列化时自动省略，
@@ -62,8 +62,8 @@ export interface A2aSkillDescriptor {
 }
 
 export interface ServeA2aOptions {
-  /** 被暴露的 agent（SEAgent 满足 AgentLike；异构 agent 同样可挂） */
-  agent: AgentLike;
+  /** 被暴露的 agent（SEAgent 满足 AnyAgent；异构 agent 同样可挂） */
+  agent: AnyAgent;
   /** 技能清单（缺省按 agent 名生成一个通用技能项） */
   skills?: A2aSkillDescriptor[];
   /** AgentCard 元信息覆盖（name/description/version 等） */
@@ -171,7 +171,7 @@ export async function serveA2a(options: ServeA2aOptions): Promise<A2aServer> {
   };
 }
 
-// ---------- AgentExecutor 适配器：AgentLike → A2A task 生命周期 ----------
+// ---------- AgentExecutor 适配器：AnyAgent → A2A task 生命周期 ----------
 
 /** 在途 run 登记项：cancelTask 由此级联 abort */
 interface ActiveRun {
@@ -182,14 +182,14 @@ interface ActiveRun {
 }
 
 /**
- * SEAgent（或任意 AgentLike）→ A2A AgentExecutor。
+ * SEAgent（或任意 AnyAgent）→ A2A AgentExecutor。
  * 职责：取用户消息文本 → 起 run → 按 run 终态发布 task 生命周期事件。
  */
 class AgentAdapter implements AgentExecutor {
   private active = new Map<string, ActiveRun>();
 
   constructor(
-    private agent: AgentLike,
+    private agent: AnyAgent,
     private timeoutMs = DEFAULT_TIMEOUT_MS,
   ) {}
 

@@ -1,5 +1,5 @@
 /**
- * createAgentTool：把子 Agent（AgentLike）包装成一个工具——委派即工具调用（Step4）。
+ * createAgentTool：把子 Agent（AnyAgent）包装成一个工具——委派即工具调用（Step4）。
  *
  * - 父 ReAct 循环决定"何时委派、委派什么"，子 Agent 在自己的 run 里独立完成（有自己的
  *   策略/工具/记忆/审批流），最终回答作为 tool 结果回到父循环（错误不中断循环原则：
@@ -12,12 +12,12 @@
  * 子 Agent 的挂起恢复同样成立：子 run 挂起（persist）时工具返回恢复指引，对派生的
  * 子 sessionId 执行 agent.resumeRun 即可让子任务继续（见示例 10）。
  */
-import type { AgentLike } from "../core/types/run.js";
+import type { AnyAgent } from "../core/types/run.js";
 import type { Tool } from "../core/types/tool.js";
 
 export interface AgentToolOptions {
-  /** 被包装的子 Agent（SEAgent 满足 AgentLike；父 abort 级联 / 委派树由包装自动保证） */
-  agent: AgentLike;
+  /** 被包装的子 Agent（SEAgent 满足 AnyAgent；父 abort 级联 / 委派树由包装自动保证） */
+  agent: AnyAgent;
   /** 工具名（默认 delegate_to_<agent.name>，非法字符替换为 _） */
   name?: string;
   /** 工具描述：模型据此决定何时委派（默认通用描述；建议写清子 Agent 的能力边界） */

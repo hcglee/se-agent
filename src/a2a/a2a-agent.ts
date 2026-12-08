@@ -1,9 +1,9 @@
 /**
- * A2A 协议消费侧：把远端 A2A agent 包装成 AgentLike——远端 agent 进入委派树
+ * A2A 协议消费侧：把远端 A2A agent 包装成 AnyAgent——远端 agent 进入委派树
  * 成为普通子节点（parentRunId 溯源、事件观测、abort 级联与原生子 agent 一致）。
  *
  * 定位：组合层适配器，基于 tools/foreign-agent.ts 的通用收敛机制实现
- * （任意 agent → 一个 handler 函数 → AgentLike）。与 createRemoteAgent 的关系：
+ * （任意 agent → 一个 handler 函数 → AnyAgent）。与 createRemoteAgent 的关系：
  * 裸 HTTP POST 版适配"自己人"的任意 API；本版走标准 A2A 协议（AgentCard 发现、
  * JSON-RPC/REST 传输、task 生命周期），能接任何框架的 A2A server——LangGraph/
  * ADK/CrewAI/Microsoft Agent Framework 暴露的 agent 都能直接进 se-agent 委派树。
@@ -19,7 +19,7 @@ import type { CancelTaskRequest, Message, Part, SendMessageRequest } from "@a2a-
 import { ClientFactory } from "@a2a-js/sdk/client";
 import { SEError } from "../core/errors.js";
 import type { EventBus } from "../core/types/observability.js";
-import type { AgentLike } from "../core/types/run.js";
+import type { AnyAgent } from "../core/types/run.js";
 import { createForeignAgent } from "../tools/foreign-agent.js";
 
 export interface A2aAgentOptions {
@@ -45,7 +45,7 @@ export interface A2aAgentOptions {
  * org.join(remote);            // 远端 agent 成为组织树成员
  * ```
  */
-export function createA2aAgent(options: A2aAgentOptions): AgentLike {
+export function createA2aAgent(options: A2aAgentOptions): AnyAgent {
   return createForeignAgent({
     name: options.name ?? "a2a-agent",
     eventBus: options.eventBus,

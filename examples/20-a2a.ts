@@ -7,7 +7,7 @@
  *   serveA2a 挂上 HTTP；用官方 SDK 客户端走完整协议闭环——发现 AgentCard
  *   （/.well-known/agent-card.json）→ JSON-RPC sendMessageStream → 消费
  *   task/artifactUpdate/statusUpdate 事件 → 断言 artifact 文本。
- * 场景 2（离线，消费侧）：createA2aAgent 把同一个远端 agent 包装成 AgentLike →
+ * 场景 2（离线，消费侧）：createA2aAgent 把同一个远端 agent 包装成 AnyAgent →
  *   createAgentTool 接入假模型父 Agent，断言委派树事件（节点名取 AgentCard.name、
  *   parentRunId 同源）与输出转述。
  * 场景 3（真机）：真模型 worker serveA2a + 主 agent createA2aAgent 委派——单进程
@@ -82,7 +82,7 @@ function toolCallResponse(calls: Array<{ id: string; name: string; args?: Record
 
 /** 场景 1（离线，暴露侧）：serveA2a + 官方 SDK 客户端完整协议闭环 */
 async function scene1(): Promise<{ url: string; cardName: string; close: () => Promise<void> }> {
-  // 任意老框架/规则式 agent——只是一个异步函数，先收敛成 AgentLike
+  // 任意老框架/规则式 agent——只是一个异步函数，先收敛成 AnyAgent
   const stub = createForeignAgent({
     name: "polyglot-worker",
     handler: async (task, { emitText }) => {
@@ -143,7 +143,7 @@ async function scene1(): Promise<{ url: string; cardName: string; close: () => P
   return { url: server.url, cardName: card.name!, close: server.close };
 }
 
-/** 场景 2（离线，消费侧）：createA2aAgent → AgentLike → 委派树 */
+/** 场景 2（离线，消费侧）：createA2aAgent → AnyAgent → 委派树 */
 async function scene2(url: string): Promise<void> {
   const bus = new EventBusImpl();
   // 节点名显式传（= AgentCard.name）：委派树节点名在构造时确定，而 card.name 运行时才可知

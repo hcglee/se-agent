@@ -1713,9 +1713,9 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
       <article class="chap" id="ch10">
         <div class="ch-no">第 10 章 · 工作流</div>
         <h2>编排与委派树</h2>
-        <p>单个 Agent 是"一套 systemPrompt + 一组工具 + 一个循环"。任务变复杂后有两条扩展路径：<b>把别的 Agent 当工具用</b>（委派，createAgentTool）与<b>换一种循环组织方式</b>（策略，OrchestrationStrategy）。子 Agent 委派的本质：<b>AgentLike（最小子 Agent 契约）包装成工具</b>——父 Agent 像调函数一样委派，事件经 EventBus 汇聚，parentRunId 自然成树。两者都建立在既有扩展点之上，内核不需要为新形态改一行。</p>
+        <p>单个 Agent 是"一套 systemPrompt + 一组工具 + 一个循环"。任务变复杂后有两条扩展路径：<b>把别的 Agent 当工具用</b>（委派，createAgentTool）与<b>换一种循环组织方式</b>（策略，OrchestrationStrategy）。子 Agent 委派的本质：<b>AnyAgent（最小子 Agent 契约）包装成工具</b>——父 Agent 像调函数一样委派，事件经 EventBus 汇聚，parentRunId 自然成树。两者都建立在既有扩展点之上，内核不需要为新形态改一行。</p>
         <div class="toc-card"><div class="tc-cap">本章小节</div><ol>
-          <li><a href="#ch10-1">AgentLike 与 createAgentTool：委派即工具</a></li>
+          <li><a href="#ch10-1">AnyAgent 与 createAgentTool：委派即工具</a></li>
           <li><a href="#ch10-2">异构子 Agent：Foreign、Remote 与 A2A</a></li>
           <li><a href="#ch10-3">委派树：EventBus 汇聚</a></li>
           <li><a href="#ch10-4">PlanExecuteStrategy：先规划后执行</a></li>
@@ -1723,8 +1723,8 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
           <li><a href="#ch10-6">API 速查</a></li>
         </ol></div>
 
-        <h3 id="ch10-1">AgentLike 与 createAgentTool：委派即工具</h3>
-        <p><code class="inline">AgentLike</code> 是最小子 Agent 契约——只有 <code class="inline">name</code> 与 <code class="inline">run(input, opts?)</code> 两个成员。SEAgent 天然满足它；自定义实现（薄封装、远端代理）也行。createAgentTool 只依赖这两个成员而不依赖 SEAgent 类型——这是刻意的分层设计：用最小接口避免了 tools → runtime 的反向依赖。</p>
+        <h3 id="ch10-1">AnyAgent 与 createAgentTool：委派即工具</h3>
+        <p><code class="inline">AnyAgent</code> 是最小子 Agent 契约——只有 <code class="inline">name</code> 与 <code class="inline">run(input, opts?)</code> 两个成员。SEAgent 天然满足它；自定义实现（薄封装、远端代理）也行。createAgentTool 只依赖这两个成员而不依赖 SEAgent 类型——这是刻意的分层设计：用最小接口避免了 tools → runtime 的反向依赖。</p>
         <div class="codeblock"><div class="cb-head"><span>delegate.ts</span><button class="copy">复制</button></div>
 <pre><code><span class="kw">import</span> { SEAgent, createAgentTool } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
 
@@ -1775,12 +1775,12 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
         </ul>
 
         <h3 id="ch10-2">异构子 Agent：Foreign 与 Remote</h3>
-        <p>子 Agent 不必是 SEAgent。任意 agent——其他框架的对象、规则引擎、一个远端 HTTP 服务——只要收敛到<b>一个执行函数</b>，<code class="inline">createForeignAgent</code> 就把它包装成 AgentLike，createAgentTool 无需任何改动即可包装：</p>
+        <p>子 Agent 不必是 SEAgent。任意 agent——其他框架的对象、规则引擎、一个远端 HTTP 服务——只要收敛到<b>一个执行函数</b>，<code class="inline">createForeignAgent</code> 就把它包装成 AnyAgent，createAgentTool 无需任何改动即可包装：</p>
         <div class="codeblock"><div class="cb-head"><span>foreign-remote.ts</span><button class="copy">复制</button></div>
 <pre><code><span class="kw">import</span> { EventBusImpl, createAgentTool, createForeignAgent, createRemoteAgent } <span class="kw">from</span> <span class="str">"../src/index.js"</span>;
 
 <span class="kw">const</span> bus = <span class="kw">new</span> <span class="fn">EventBusImpl</span>();
-<span class="cmt">// 异构：任意框架的进程内 agent → AgentLike</span>
+<span class="cmt">// 异构：任意框架的进程内 agent → AnyAgent</span>
 <span class="kw">const</span> legacy = <span class="fn">createForeignAgent</span>({
   name: <span class="str">"legacy-expert"</span>, <span class="cmt">// 事件 agentName，委派树节点名</span>
   eventBus: bus,         <span class="cmt">// 与父 Agent 同一实例 → 适配事件进委派树</span>
@@ -1791,7 +1791,7 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
   },
 });
 
-<span class="cmt">// 远端 HTTP agent → AgentLike（自研 fetch，零 SDK）——双映射可适配任意既有 API</span>
+<span class="cmt">// 远端 HTTP agent → AnyAgent（自研 fetch，零 SDK）——双映射可适配任意既有 API</span>
 <span class="kw">const</span> remote = <span class="fn">createRemoteAgent</span>({
   name: <span class="str">"remote-expert"</span>,
   url: <span class="str">"https://agents.example.com/invoke"</span>,
@@ -1818,7 +1818,7 @@ ra.output; <span class="cmt">// → "E2048……"（只注入 alice 桶的历史
 
 <span class="cmt">// 暴露侧：把本地 agent 挂为 A2A server，任何框架的 A2A 客户端都能发现并委派它</span>
 <span class="kw">const</span> server = <span class="kw">await</span> <span class="fn">serveA2a</span>({
-  agent: workerAgent,  <span class="cmt">// 任意 AgentLike（SEAgent / 异构 agent 皆可）</span>
+  agent: workerAgent,  <span class="cmt">// 任意 AnyAgent（SEAgent / 异构 agent 皆可）</span>
   skills: [{ id: <span class="str">"translate"</span>, name: <span class="str">"翻译"</span>, description: <span class="str">"中英互译"</span>, tags: [<span class="str">"nlp"</span>] }],
   port: <span class="num">4126</span>,
 });
@@ -1896,12 +1896,12 @@ recorder.<span class="fn">attach</span>(bus);
           <thead><tr><th>API</th><th>说明</th></tr></thead>
           <tbody>
             <tr><td class="first"><code>createAgentTool({ agent, name?, description?, maxDepth? })</code></td><td>子 Agent → 工具；默认名 delegate_to_&lt;name&gt;，maxDepth 默认 1；异构子 Agent 照常包装</td></tr>
-            <tr><td class="first"><code>createForeignAgent({ name, handler, eventBus?, timeoutMs? })</code></td><td>异构 agent → AgentLike：handler 收敛到 (task, { signal, context, emitText })，事件适配进委派树</td></tr>
-            <tr><td class="first"><code>createRemoteAgent({ name, url, headers?, buildRequest?, parseResponse? })</code></td><td>远端 HTTP agent → AgentLike：默认 {task}→{output}，双映射函数适配任意既有 API</td></tr>
-            <tr><td class="first"><code>serveA2a({ agent, skills?, card?, port?, rest?, timeoutMs? })</code></td><td>AgentLike → A2A server：AgentCard 发现 + JSON-RPC/HTTP+JSON REST 双传输；一次委派 = 一个 task，最终输出整体 artifact</td></tr>
-            <tr><td class="first"><code>createA2aAgent({ name?, baseUrl, headers?, timeoutMs?, eventBus? })</code></td><td>远端 A2A agent → AgentLike：card 发现、任务终态映射、abort → cancelTask 级联，进委派树</td></tr>
+            <tr><td class="first"><code>createForeignAgent({ name, handler, eventBus?, timeoutMs? })</code></td><td>异构 agent → AnyAgent：handler 收敛到 (task, { signal, context, emitText })，事件适配进委派树</td></tr>
+            <tr><td class="first"><code>createRemoteAgent({ name, url, headers?, buildRequest?, parseResponse? })</code></td><td>远端 HTTP agent → AnyAgent：默认 {task}→{output}，双映射函数适配任意既有 API</td></tr>
+            <tr><td class="first"><code>serveA2a({ agent, skills?, card?, port?, rest?, timeoutMs? })</code></td><td>AnyAgent → A2A server：AgentCard 发现 + JSON-RPC/HTTP+JSON REST 双传输；一次委派 = 一个 task，最终输出整体 artifact</td></tr>
+            <tr><td class="first"><code>createA2aAgent({ name?, baseUrl, headers?, timeoutMs?, eventBus? })</code></td><td>远端 A2A agent → AnyAgent：card 发现、任务终态映射、abort → cancelTask 级联，进委派树</td></tr>
             <tr><td class="first"><code>ForeignAgentResult</code></td><td>异构结果契约：{ output, usage? }</td></tr>
-            <tr><td class="first"><code>AgentLike</code></td><td>最小子 Agent 契约（name + run）；SEAgent 天然满足</td></tr>
+            <tr><td class="first"><code>AnyAgent</code></td><td>最小子 Agent 契约（name + run）；SEAgent 天然满足</td></tr>
             <tr><td class="first">子 sessionId（派生）</td><td>父会话Id:callId；子任务挂起后按它 child.resumeRun(sessionId, data)</td></tr>
             <tr><td class="first"><code>strategy: (cfg) =&gt; new PlanExecuteStrategy(cfg)</code></td><td>启用先规划后执行（工厂/实例二选一）</td></tr>
             <tr><td class="first"><code>OrchestrationStrategy</code></td><td>自定义循环的三方法契约：begin / buildRequest / afterStep</td></tr>
@@ -2048,7 +2048,7 @@ description: 公司周报格式规范：以【周报】开头、含"本周要点
       <article class="chap" id="ch12">
         <div class="ch-no">第 12 章 · 工作流</div>
         <h2>Agent Team 与组织树</h2>
-        <p>两个组合层解决两类协作，<b>零内核改动</b>：10 章的委派是"父把任务整段交给一个子 Agent"——一对一；当任务需要<b>多个角色围绕同一份上下文互相看见彼此的发言</b>（方案 → 评估 → 评审结论），就用 <code class="inline">createTeam</code> 把任意一组 AgentLike 编成一个会议——成员共享一份<b>转写本</b>（黑板），按<b>发言策略</b>轮流发言，直到<b>终止条件</b>满足。需要<b>层级委派</b>（主 Agent 配置下属，点名派活而非工具调用）时，用同一层的 <code class="inline">createOrg</code>。Team/Org 都是<b>组合层外部组件</b>——只用 AgentLike 契约驱动成员，内核零改动（定位章程判据）。</p>
+        <p>两个组合层解决两类协作，<b>零内核改动</b>：10 章的委派是"父把任务整段交给一个子 Agent"——一对一；当任务需要<b>多个角色围绕同一份上下文互相看见彼此的发言</b>（方案 → 评估 → 评审结论），就用 <code class="inline">createTeam</code> 把任意一组 AnyAgent 编成一个会议——成员共享一份<b>转写本</b>（黑板），按<b>发言策略</b>轮流发言，直到<b>终止条件</b>满足。需要<b>层级委派</b>（主 Agent 配置下属，点名派活而非工具调用）时，用同一层的 <code class="inline">createOrg</code>。Team/Org 都是<b>组合层外部组件</b>——只用 AnyAgent 契约驱动成员，内核零改动（定位章程判据）。</p>
         <div class="toc-card"><div class="tc-cap">本章小节</div><ol>
           <li><a href="#ch12-1">最小团队：转写本 + 轮转发言</a></li>
           <li><a href="#ch12-2">发言策略 turnPolicy</a></li>
@@ -2068,7 +2068,7 @@ description: 公司周报格式规范：以【周报】开头、含"本周要点
 <span class="kw">const</span> team = <span class="fn">createTeam</span>({
   name: <span class="str">"product_meeting"</span>,
   members: [
-    { name: <span class="str">"产品经理"</span>, role: <span class="str">"产品方案"</span>, agent: pmAgent },     <span class="cmt">// agent: 任意 AgentLike</span>
+    { name: <span class="str">"产品经理"</span>, role: <span class="str">"产品方案"</span>, agent: pmAgent },     <span class="cmt">// agent: 任意 AnyAgent</span>
     { name: <span class="str">"工程师"</span>,   role: <span class="str">"技术评估"</span>, agent: engAgent },
     { name: <span class="str">"评审员"</span>,   role: <span class="str">"总结结论"</span>, agent: reviewAgent },
   ],
@@ -2081,7 +2081,7 @@ description: 公司周报格式规范：以【周报】开头、含"本周要点
 result.status;     <span class="cmt">// "completed"</span>
 result.output;     <span class="cmt">// 末位发言（评审员的结论）</span>
 result.transcript; <span class="cmt">// TurnRecord[]：[{ speaker, role, content, round, status }, …]</span></code></pre></div>
-        <p>一次 team.run 是一场会议：反复「<b>选人 → 成员发言 → 落账转写本 → 终止判定</b>」。每位成员的发言是一次完整的 AgentLike.run（成员自己可以有工具、记忆、任意策略），发言前收到的输入由团队组装——<b>档案 + 团队任务 + 全量会议记录</b>：</p>
+        <p>一次 team.run 是一场会议：反复「<b>选人 → 成员发言 → 落账转写本 → 终止判定</b>」。每位成员的发言是一次完整的 AnyAgent.run（成员自己可以有工具、记忆、任意策略），发言前收到的输入由团队组装——<b>档案 + 团队任务 + 全量会议记录</b>：</p>
         <div class="codeblock"><div class="cb-head"><span>成员输入模板.txt</span><button class="copy">复制</button></div>
 <pre><code>你是多智能体团队中的成员「工程师」（技术评估），正在参加一次团队会议。
 
@@ -2141,7 +2141,7 @@ turnPolicy: { type: <span class="str">"custom"</span>, select: ({ transcript, me
 <span class="kw">const</span> team = <span class="fn">createTeam</span>({ ..., eventBus: bus });
 <span class="kw">const</span> supervisor = <span class="kw">new</span> <span class="fn">SEAgent</span>({ ..., eventBus: bus, tools: [<span class="fn">createTeamTool</span>(team)] });
 <span class="cmt">// 事件树上：supervisor → research_team → alice/bob，parentRunId 全程同源</span></code></pre></div>
-        <p><b>supervisor 模式</b>：<code class="inline">createTeamTool(team)</code> 复用 createAgentTool 的全部委派语义（成树 / abort 级联 / depth 防递归 / 挂起恢复指引），团队对主 Agent 来说就是一个普通工具。团队也是 AgentLike——可以直接 <code class="inline">team.run(input, { parentRunId })</code> 嵌套进更大的编排，甚至作为成员嵌进另一个团队（<b>会议套会议</b>）。</p>
+        <p><b>supervisor 模式</b>：<code class="inline">createTeamTool(team)</code> 复用 createAgentTool 的全部委派语义（成树 / abort 级联 / depth 防递归 / 挂起恢复指引），团队对主 Agent 来说就是一个普通工具。团队也是 AnyAgent——可以直接 <code class="inline">team.run(input, { parentRunId })</code> 嵌套进更大的编排，甚至作为成员嵌进另一个团队（<b>会议套会议</b>）。</p>
 
         <h3 id="ch12-6">取消、超时与控制面</h3>
         <table class="mini-tbl">
@@ -2180,12 +2180,12 @@ result.delegations; <span class="cmt">// [{ round, assignee, task, report, statu
             <tr><td class="first">点名协议</td><td>主管回复含 @成员名（与名册一字不差）即委派，其后内容为交办任务；不含任何 @成员名 即最终答复。解析不出的 @提及按答复处理并另发 org_route_unmatched 事件（可观测）</td></tr>
             <tr><td class="first">追问再派</td><td>每轮汇报后主管续轮：可再派兄弟部门或直接给出最终答复；maxDelegations 用尽时强制主管直接答复——仍点名则回退末位汇报（诚实收场）</td></tr>
             <tr><td class="first">对话记忆</td><td>主管按调用方 sessionId 运行：多轮对话经 org.run(input, { sessionId }) 接续主管记忆。<b>不要在 org 外再包一层对话 Agent</b>——那会把组织又变回工具形式</td></tr>
-            <tr><td class="first">层级与防环</td><td>下属是 AgentLike：子 Agent、team（部门会议）、嵌套 org（子组织）皆可；子 run depth+1，循环声明触达 maxDepth 防护</td></tr>
+            <tr><td class="first">层级与防环</td><td>下属是 AnyAgent：子 Agent、team（部门会议）、嵌套 org（子组织）皆可；子 run depth+1，循环声明触达 maxDepth 防护</td></tr>
             <tr><td class="first">事件成树</td><td>主管与下属事件都挂 parentRunId = org runId（同 eventBus 汇聚）；org_delegation_completed 标记每轮委派边界</td></tr>
             <tr><td class="first">失败容忍</td><td>下属汇报失败以语义化占位落账，主管能看见失败并改派他人；主管 run 失败则组织按 failed 收场</td></tr>
           </tbody>
         </table>
-        <p>org 自身也是 AgentLike：<code class="inline">createOrgTool(org)</code> 把整个组织变成更大委派树里的一个节点（org 套 org = 集团-子公司），与 team 完全同构。与 createTeam 的分工：<b>team 是会议</b>（成员围绕转写本讨论收敛），<b>org 是公司</b>（主管点名派活、逐层汇报）——一个部门完全可以既是 org 的下属又是内部开会的 team。</p>
+        <p>org 自身也是 AnyAgent：<code class="inline">createOrgTool(org)</code> 把整个组织变成更大委派树里的一个节点（org 套 org = 集团-子公司），与 team 完全同构。与 createTeam 的分工：<b>team 是会议</b>（成员围绕转写本讨论收敛），<b>org 是公司</b>（主管点名派活、逐层汇报）——一个部门完全可以既是 org 的下属又是内部开会的 team。</p>
 
         <h3 id="ch12-8">选型：委派 vs 团队 vs 组织</h3>
         <table class="mini-tbl">
@@ -2206,7 +2206,7 @@ result.delegations; <span class="cmt">// [{ round, assignee, task, report, statu
       <article class="chap" id="ch13">
         <div class="ch-no">第 13 章 · 工作流</div>
         <h2>Super-agent</h2>
-        <p>12 章的 Team/Org 解决的是<b>单任务内</b>的协作——它们都随 run() 开始、随结果返回而结束。Super-agent 指出另一类需求：Agent 应该是<b>常驻实体</b>——事件来了就研判、开了工单就并发执行、任务结束了上下文还在。<code class="inline">createSuperAgent</code> 把这套核心域原样落进框架：<b>Router/Worker 双层</b>架构、事件驱动、订阅直通、Mandate 复活，全部是<b>组合层外部组件</b>（只用 AgentLike 驱动，内核零改动，符合定位章程判据）。官方四特征在本层的对应：</p>
+        <p>12 章的 Team/Org 解决的是<b>单任务内</b>的协作——它们都随 run() 开始、随结果返回而结束。Super-agent 指出另一类需求：Agent 应该是<b>常驻实体</b>——事件来了就研判、开了工单就并发执行、任务结束了上下文还在。<code class="inline">createSuperAgent</code> 把这套核心域原样落进框架：<b>Router/Worker 双层</b>架构、事件驱动、订阅直通、Mandate 复活，全部是<b>组合层外部组件</b>（只用 AnyAgent 驱动，内核零改动，符合定位章程判据）。官方四特征在本层的对应：</p>
         <table class="mini-tbl">
           <thead><tr><th>特征</th><th>语义</th><th>本层落点</th></tr></thead>
           <tbody>
@@ -2244,8 +2244,8 @@ result.delegations; <span class="cmt">// [{ round, assignee, task, report, statu
           <tbody>
             <tr><td class="first">Trigger</td><td><code>Trigger</code></td><td>id 幂等键（重复提交返回 duplicate）；threadKey 决定归线；actor 供 gate 判定</td></tr>
             <tr><td class="first">Policy</td><td><code>policy</code></td><td>version 进 Mandate 可溯；gate(trigger) 两级过滤第一级：false 过滤 / true·"explicit" 显式授权 / "inferred" 推断</td></tr>
-            <tr><td class="first">Router</td><td><code>router: AgentLike</code></td><td>常驻研判会话：只研判分派、<b>不执行具体工作</b>（建议轻量模型 + 不配工具 + 带记忆）；研判输出经 RunOptions.schema 结构化（虚拟工具 + tool_choice 强制）</td></tr>
-            <tr><td class="first">Worker</td><td><code>worker: AgentLike</code></td><td>执行体：按 ticket:&lt;id&gt; 会话派生并发（建议强模型 + 带记忆 + 完整工具；也可传 team/org）</td></tr>
+            <tr><td class="first">Router</td><td><code>router: AnyAgent</code></td><td>常驻研判会话：只研判分派、<b>不执行具体工作</b>（建议轻量模型 + 不配工具 + 带记忆）；研判输出经 RunOptions.schema 结构化（虚拟工具 + tool_choice 强制）</td></tr>
+            <tr><td class="first">Worker</td><td><code>worker: AnyAgent</code></td><td>执行体：按 ticket:&lt;id&gt; 会话派生并发（建议强模型 + 带记忆 + 完整工具；也可传 team/org）</td></tr>
             <tr><td class="first">Ticket</td><td><code>sa.tickets()</code></td><td>工单落账：task/mandate/subscriptions/reports/inputs 全量可查</td></tr>
             <tr><td class="first">EvalRecord</td><td><code>sa.evals()</code></td><td>研判落账——<b>复活语义的断言面：复活不产生新 Eval</b></td></tr>
             <tr><td class="first">Reply</td><td><code>sa.replies()</code> / <code>onReply</code></td><td>Channel 写回：ack（受理）/ result（成果）/ question（等人）/ note（叫停/无需处理/失败）</td></tr>
@@ -2275,7 +2275,7 @@ sa.<span class="fn">submit</span>({ id: <span class="str">"msg-42"</span>, sourc
 <span class="kw">await</span> sa.<span class="fn">waitIdle</span>();          <span class="cmt">// 等全部研判与 Worker 收场（demo/测试用；常驻服务可不调）</span>
 sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<span class="fn">replies</span>();  sa.<span class="fn">usage</span>();   <span class="cmt">// 落账视图</span>
 <span class="kw">await</span> sa.<span class="fn">close</span>();             <span class="cmt">// 级联取消在途工作，事件流终结</span></code></pre></div>
-        <p>注意 sa <b>不是</b> AgentLike，也没有 run()——它与 agent.run(input) 是刻意不同的形态：org/team 是"一次运行的编排"，super-agent 是"常驻实体"，输入是事件流而非单次指令。Router/Worker 的 run 事件全部挂 sa.runId 为 parentRunId（同一 eventBus 下事件成树），另有 <code class="inline">super_trigger_received / super_decision / super_ticket_created / super_worker_started / super_worker_report / super_ticket_ended / super_reply / super_reply_failed</code>（写回异常可观测）边界事件经 <code class="inline">sa.events</code>（AsyncIterable）流出。</p>
+        <p>注意 sa <b>不是</b> AnyAgent，也没有 run()——它与 agent.run(input) 是刻意不同的形态：org/team 是"一次运行的编排"，super-agent 是"常驻实体"，输入是事件流而非单次指令。Router/Worker 的 run 事件全部挂 sa.runId 为 parentRunId（同一 eventBus 下事件成树），另有 <code class="inline">super_trigger_received / super_decision / super_ticket_created / super_worker_started / super_worker_report / super_ticket_ended / super_reply / super_reply_failed</code>（写回异常可观测）边界事件经 <code class="inline">sa.events</code>（AsyncIterable）流出。</p>
 
         <h3 id="ch13-3">两级过滤：gate + assessment</h3>
         <ul>
@@ -2309,7 +2309,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
         </ul>
 
         <h3 id="ch13-6">记忆与上下文管理</h3>
-        <p>组合层与单 Agent 最大的语义差异不在编排，而在<b>上下文的形态与归属</b>。三者共同点是"同一个 AgentLike 实例服务多个会话"——因此进程内记忆必须按会话隔离，这是组合层正确性的前提：</p>
+        <p>组合层与单 Agent 最大的语义差异不在编排，而在<b>上下文的形态与归属</b>。三者共同点是"同一个 AnyAgent 实例服务多个会话"——因此进程内记忆必须按会话隔离，这是组合层正确性的前提：</p>
         <table class="mini-tbl">
           <thead><tr><th>层</th><th>上下文形态</th><th>会话策略</th><th>记忆件角色</th></tr></thead>
           <tbody>
@@ -2336,7 +2336,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
             <tr><td class="first">主管负载</td><td>主持人深入讨论</td><td>Team Lead 深入任务细节</td><td>Router 只研判分派、不碰执行</td></tr>
             <tr><td class="first">执行并发</td><td>轮流发言（串行）</td><td>逐轮委派（串行）</td><td>多工单并发（maxConcurrent）</td></tr>
             <tr><td class="first">上下文</td><td>共享转写本</td><td>汇报上下文进主管</td><td>线程/工单隔离，直通/复活接续</td></tr>
-            <tr><td class="first">可组合性</td><td>成员任意 AgentLike</td><td>部门可为 team/嵌套 org</td><td>Worker 可为 SEAgent/team/org</td></tr>
+            <tr><td class="first">可组合性</td><td>成员任意 AnyAgent</td><td>部门可为 team/嵌套 org</td><td>Worker 可为 SEAgent/team/org</td></tr>
           </tbody>
         </table>
 
@@ -2353,7 +2353,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
             <tr><td class="first">多渠道 Source 适配器</td><td>Source 属部署侧——submit() 就是 Source 的接入点，IM / GitHub webhook 按需自接</td></tr>
           </tbody>
         </table>
-        <p><b>章程自查</b>：零内核改动——Router/Worker 经 AgentLike 契约驱动（parentRunId 成树 / signal 级联 / depth 防环原生达成）；工单与线程是纯数据落账（Map，非生产存储）；研判输出复用既有结构化输出机制。这理顺了「内核永不内置 evals」的两种 eval：章程禁止的是<b>评测系统</b>一等抽象；官方 Eval 是<b>触发研判</b>，作为组合层领域对象落地，不进内核。</p>
+        <p><b>章程自查</b>：零内核改动——Router/Worker 经 AnyAgent 契约驱动（parentRunId 成树 / signal 级联 / depth 防环原生达成）；工单与线程是纯数据落账（Map，非生产存储）；研判输出复用既有结构化输出机制。这理顺了「内核永不内置 evals」的两种 eval：章程禁止的是<b>评测系统</b>一等抽象；官方 Eval 是<b>触发研判</b>，作为组合层领域对象落地，不进内核。</p>
         <p><b>前端可观测</b>：sa.events 单流混排——Router/Worker 子 run 事件（parentRunId 成树、逐 token 流式）+ super_* 边界事件，前端据此渲染<b>工单看板</b>：处置徽章（filtered / eval-queued / fanned-out / resumed）、工单状态机（open → running → ready → ended）、汇报流、Mandate 复活徽章（同一工单二次 worker_started 即复活）。sa 是常驻实体——事件流跨研判批次连续，close() 后收尾。机器可观测走 TraceRecorder / OTLP exporter（示例 15），与人看的前端事件流互补。</p>
         <div class="demo-ref">可运行示例：<a href="https://github.com/hcglee/se-agent/blob/main/examples/18-superagent.ts">examples/18</a>、<a href="https://github.com/hcglee/se-agent/blob/main/examples/19-frontend-observability.ts">examples/19</a>（前端看板）</div>
       </article>
@@ -2407,7 +2407,7 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
             <tr><td class="first">skills</td><td><code>loadSkills</code> + <code>load_skill</code>（11 章）</td><td>对等——SKILL.md 本就是文件挂载，与"组件文件化"同构</td></tr>
             <tr><td class="first">tool guidance</td><td>散落于 tool.description / systemPrompt</td><td>演进为独立组件</td></tr>
             <tr><td class="first">scripts（生成的可执行辅助）</td><td>暂无沙箱执行工具</td><td>远期：带 permission 门的沙箱工具（外挂，不进内核）</td></tr>
-            <tr><td class="first">subagents</td><td>createAgentTool / Team / Org / AgentLike（10、12 章）</td><td>对等，强项</td></tr>
+            <tr><td class="first">subagents</td><td>createAgentTool / Team / Org / AnyAgent（10、12 章）</td><td>对等，强项</td></tr>
             <tr><td class="first">middleware plugin</td><td><b>整个能力层就是中间件洋葱链</b>（06 章）</td><td>对等——比论文更进一步：中间件是框架哲学本身</td></tr>
           </tbody>
         </table>

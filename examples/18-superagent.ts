@@ -27,7 +27,7 @@ import {
 import { createModel } from "../src/protocol/chat-provider.js";
 import type { EvalRecord, Reply, RunStatus, SuperAgent, Ticket, TokenUsage } from "../src/index.js";
 import { MemoryMiddleware } from "../src/middleware/memory-middleware.js";
-import type { AgentLike, AgentRun, AgentRunResult, RunOptions } from "../src/core/types/run.js";
+import type { AnyAgent, AgentRun, AgentRunResult, RunOptions } from "../src/core/types/run.js";
 import type { LLMRequest, LLMResponse, Model } from "../src/core/types/llm.js";
 import type { SEEvent } from "../src/core/types/events.js";
 
@@ -93,7 +93,7 @@ interface RunScript {
 function scriptedWorker(
   name: string,
   script: RunScript[],
-): AgentLike & { readonly injects: string[]; readonly inputs: string[]; readonly runCount: number } {
+): AnyAgent & { readonly injects: string[]; readonly inputs: string[]; readonly runCount: number } {
   let i = 0;
   const injects: string[] = [];
   const inputs: string[] = [];
@@ -458,7 +458,7 @@ async function scene4(): Promise<void> {
 
 async function scene5(): Promise<void> {
   // Worker = 真实 SEAgent + 记忆中间件（无 store）+ fake 模型：记录每次请求消息。
-  // 组合层常态 = 一个 Worker AgentLike 服务多个 ticket 会话（并发）——记忆必须按会话分桶
+  // 组合层常态 = 一个 Worker AnyAgent 服务多个 ticket 会话（并发）——记忆必须按会话分桶
   const requests: LLMRequest[] = [];
   const model: Model = {
     name: "fake-worker",

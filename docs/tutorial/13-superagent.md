@@ -5,7 +5,7 @@ Org 是一次委派树；它们都随 `run()` 开始、随结果返回而结束�
 《Super-agent 设计探索：迈向更自主的 Agent 系统》（2026-10-31）中指出另一类需求：
 Agent 应该是**常驻实体**——事件来了就研判、开了工单就并发执行、任务结束了上下文还在。
 `createSuperAgent` 把这套 **Super-agent 核心域**原样落进框架：Router/Worker 双层架构、
-事件驱动、订阅直通、Mandate 复活，全部是**组合层外部组件**（只用 `AgentLike` 驱动，
+事件驱动、订阅直通、Mandate 复活，全部是**组合层外部组件**（只用 `AnyAgent` 驱动，
 内核零改动，符合定位章程判据）。
 
 官方四特征在本层的对应：
@@ -39,8 +39,8 @@ Source（部署侧事件流）
 |---|---|---|
 | Trigger | `Trigger` | `id` 幂等键（重复提交返回 `duplicate`）；`threadKey` 决定归线；`actor` 供 gate 判定 |
 | Policy | `policy` | `version` 进 Mandate 可溯；`gate(trigger)` 两级过滤第一级：`false` 过滤 / `true`·`"explicit"` 显式授权 / `"inferred"` 推断 |
-| Router | `router: AgentLike` | 常驻研判会话：只研判分派、**不执行具体工作**（建议轻量模型 + 不配工具 + 带记忆）；研判输出经 `RunOptions.schema` 结构化（虚拟工具 + tool_choice 强制） |
-| Worker | `worker: AgentLike` | 执行体：按 `ticket:<id>` 会话派生并发（建议强模型 + 带记忆 + 完整工具；也可传 team/org） |
+| Router | `router: AnyAgent` | 常驻研判会话：只研判分派、**不执行具体工作**（建议轻量模型 + 不配工具 + 带记忆）；研判输出经 `RunOptions.schema` 结构化（虚拟工具 + tool_choice 强制） |
+| Worker | `worker: AnyAgent` | 执行体：按 `ticket:<id>` 会话派生并发（建议强模型 + 带记忆 + 完整工具；也可传 team/org） |
 | Ticket | `sa.tickets()` | 工单落账：task/mandate/subscriptions/reports/inputs 全量可查 |
 | EvalRecord | `sa.evals()` | 研判落账——**复活语义的断言面：复活不产生新 Eval** |
 | Reply | `sa.replies()` / `onReply` | Channel 写回：`ack`（受理）/ `result`（成果）/ `question`（等人）/ `note`（叫停/无需处理/失败） |
@@ -70,7 +70,7 @@ sa.tickets();  sa.evals();  sa.replies();  sa.usage();   // 落账视图
 await sa.close();             // 级联取消在途工作，事件流终结
 ```
 
-注意 `sa` **不是** AgentLike，也没有 `run()`——它与 `agent.run(input)` 是刻意不同的形态：
+注意 `sa` **不是** AnyAgent，也没有 `run()`——它与 `agent.run(input)` 是刻意不同的形态：
 org/team 是"一次运行的编排"，super-agent 是"常驻实体"，输入是事件流而非单次指令。
 Router/Worker 的 run 事件全部挂 `sa.runId` 为 `parentRunId`（同一 `eventBus` 下事件成树），
 另有 `super_trigger_received` / `super_decision` / `super_ticket_created` /
@@ -121,7 +121,7 @@ paused·max_steps→blocked / failed→failed / 其余→dropped；`toReport` �
 ## 6. 记忆与上下文管理：与单 Agent 的差异
 
 组合层与单 Agent 最大的语义差异不在编排，而在**上下文的形态与归属**。三者共同点是
-"**同一个 AgentLike 实例服务多个会话**"（成员各轮 / 下属各次委派 / 各张工单）——
+"**同一个 AnyAgent 实例服务多个会话**"（成员各轮 / 下属各次委派 / 各张工单）——
 因此进程内记忆必须按会话隔离，这是组合层正确性的前提：
 
 | 层 | 上下文形态 | 会话策略 | 记忆件角色 |
@@ -159,7 +159,7 @@ paused·max_steps→blocked / failed→failed / 其余→dropped；`toReport` �
 | 主管负载 | 主持人深入讨论 | Team Lead 深入任务细节 | Router 只研判分派、不碰执行 |
 | 执行并发 | 轮流发言（串行） | 逐轮委派（串行） | 多工单并发（maxConcurrent） |
 | 上下文 | 共享转写本 | 汇报上下文进主管 | 线程/工单隔离，直通/复活接续 |
-| 可组合性 | 成员任意 AgentLike | 部门可为 team/嵌套 org | Worker 可为 SEAgent/team/org |
+| 可组合性 | 成员任意 AnyAgent | 部门可为 team/嵌套 org | Worker 可为 SEAgent/team/org |
 
 ## 8. 与官方原型的取舍
 
@@ -170,7 +170,7 @@ Router 记忆跨批连续）、Policy 热更新撤销 Mandate、Watchdog 外部�
 
 ## 9. 章程自查
 
-零内核改动：Router/Worker 经 `AgentLike` 契约驱动（parentRunId 成树 / signal 级联 /
+零内核改动：Router/Worker 经 `AnyAgent` 契约驱动（parentRunId 成树 / signal 级联 /
 depth 防环原生达成）；工单与线程是纯数据落账（Map，非生产存储）；研判输出复用既有
 结构化输出机制（`RunOptions.schema` → 虚拟工具 + tool_choice）。注意这理顺了「内核永不
 内置 evals」的两种 eval：章程禁止的是**评测系统**一等抽象；官方 Eval 是**触发研判**，
@@ -198,7 +198,7 @@ Super-agent 的执行过程同样零改造可观测，且是三者中事件面�
 
 | API | 说明 |
 |---|---|
-| `createSuperAgent({ name?, router, worker, policy?, onReply?, toReport?, maxConcurrent?, eventBus? })` | 创建常驻实体（刻意**非** AgentLike，无 `run()`）；`maxConcurrent` 默认 4 |
+| `createSuperAgent({ name?, router, worker, policy?, onReply?, toReport?, maxConcurrent?, eventBus? })` | 创建常驻实体（刻意**非** AnyAgent，无 `run()`）；`maxConcurrent` 默认 4 |
 | `Trigger` | `{ id?, source, actor, text, threadKey, ts?, data? }`：id 幂等键；threadKey 归线；actor 供 gate 判定 |
 | `Policy` | `{ version?, gate? }`：`gate(trigger)` → `false` 过滤 / `true`·`"explicit"` 显式授权 / `"inferred"` 推断 |
 | `sa.submit(trigger)` | Source 入口（同步入账，处理异步进行）：返回 `{ triggerId, status, disposition? }`，status = `accepted`·`duplicate`·`filtered` |

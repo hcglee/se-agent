@@ -2,7 +2,7 @@
  * 示例 16：Agent Team——多智能体团队会议（转写本黑板 + 发言策略 + 终止谓词）
  *
  * 主流框架语义的收敛实现（AutoGen GroupChat / CrewAI / AgentScope MsgHub），
- * 零内核改动：成员是任意 AgentLike，团队自身也是 AgentLike（可嵌套、可当工具）：
+ * 零内核改动：成员是任意 AnyAgent，团队自身也是 AnyAgent（可嵌套、可当工具）：
  * - 场景 1（离线）：round_robin 基本会议——转写本落账、turn 级流式（成员 delta 进团队流）、
  *   事件成树（成员 parentRunId=团队 runId）、parentRunId 透传、usage 聚合
  * - 场景 2（离线）：stopWhen 终止谓词（结论即散会）与 maxRounds 预算用尽（诚实标注 max_steps）

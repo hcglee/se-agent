@@ -11,7 +11,7 @@
  * 与 createOrg 的分工（官方原文对 Agent Team 的区分）：org 是"单任务内"的步骤分解与
  * 角色协作——主管深入任务细节、串行委派、负载重；super-agent 是"任务间"的高层关联与
  * 分派——Router 只研判分派不执行（建议不配执行工具、用轻量模型），Worker 上下文隔离
- * 并发执行（建议强模型）。二者可组合：Worker 可以是 org / team / 任意 AgentLike。
+ * 并发执行（建议强模型）。二者可组合：Worker 可以是 org / team / 任意 AnyAgent。
  *
  * 官方核心域语义对照（原型 dsh-superagent-prototype/docs/001-domain.md，术语保留原名）：
  * - Trigger/Thread/Eval（gate+assessment 两级过滤）/Decision/Ticket/Mandate/Assignment/
@@ -27,7 +27,7 @@
  * 取舍（相对官方原型，均为部署侧或后续方向，不进本层）：跨线程全局合批、Policy 热更新
  * 撤销 Mandate、Watchdog 外部控制回路、存算分离（云端计算 + 本地 daemon）、投机执行。
  *
- * 章程自查：零内核改动——Router/Worker 经 AgentLike 驱动（parentRunId 成树 / signal
+ * 章程自查：零内核改动——Router/Worker 经 AnyAgent 驱动（parentRunId 成树 / signal
  * 级联 / depth 防环原生达成）；工单与线程是纯数据落账（Map，非生产存储）；研判输出经
  * 既有结构化输出机制（RunOptions.schema 虚拟工具 + tool_choice，Router 须无可执行工具）。
  */
@@ -36,7 +36,7 @@ import { SECustomEvent } from "../core/types/events.js";
 import type { SEEvent, SEEventBase } from "../core/types/events.js";
 import type { TokenUsage } from "../core/types/llm.js";
 import type { EventBus } from "../core/types/observability.js";
-import type { AgentLike, AgentRun, AgentRunResult } from "../core/types/run.js";
+import type { AnyAgent, AgentRun, AgentRunResult } from "../core/types/run.js";
 import { addUsage, EventChannel, pumpAgent } from "./channel.js";
 import {
   buildAssessmentInput,
@@ -69,13 +69,13 @@ export interface SuperAgentOptions {
    * SEAgent + 轻量模型 + 不配执行工具——本层对每次研判附加结构化输出约束（tool_choice
    * 强制），Router 配了可执行工具也无法调用。记忆使其跨研判批次保持线程上下文。
    */
-  router: AgentLike;
+  router: AnyAgent;
   /**
    * 执行体（Worker，官方语义：上下文隔离、完整工具、单任务专注、向 Router 汇报）。
-   * 同一 AgentLike 以 `ticket:<id>` 会话派生并发——建议带记忆的 SEAgent（同工单跨轮复活
-   * 接续上下文）+ 强模型 + 完整工具；也接受 team/org/任意 AgentLike。
+   * 同一 AnyAgent 以 `ticket:<id>` 会话派生并发——建议带记忆的 SEAgent（同工单跨轮复活
+   * 接续上下文）+ 强模型 + 完整工具；也接受 team/org/任意 AnyAgent。
    */
-  worker: AgentLike;
+  worker: AnyAgent;
   /** 授权策略：程序 gate（两级过滤第一级）+ 版本（进 Mandate）；缺省全员 explicit */
   policy?: Policy;
   /** Channel 写回（IM 回复/GitHub 评论等由部署侧实现；缺省只落账） */
@@ -144,8 +144,8 @@ interface ThreadState {
 class SuperAgentImpl implements SuperAgent {
   readonly name: string;
   readonly runId = crypto.randomUUID();
-  private readonly router: AgentLike;
-  private readonly worker: AgentLike;
+  private readonly router: AnyAgent;
+  private readonly worker: AnyAgent;
   private readonly policy: Policy;
   private readonly onReply?: (reply: Reply) => void | Promise<void>;
   private readonly toReport: (result: AgentRunResult) => Report;

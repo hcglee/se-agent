@@ -184,12 +184,12 @@
       <div class="cards">
         <div class="card reveal">
           <div class="c-top"><span class="c-name">createForeignAgent</span><span class="c-badge">IN-PROC</span></div>
-          <p class="c-desc">进程内异构 agent → AgentLike：任意框架（LangChain / AutoGen / 自研）包一层 handler 即可，<b>事件转换进委派树</b>。</p>
+          <p class="c-desc">进程内异构 agent → AnyAgent：任意框架（LangChain / AutoGen / 自研）包一层 handler 即可，<b>事件转换进委派树</b>。</p>
           <div class="c-links"><a href="./docs.html#ch10">教程 · 编排与委派树</a></div>
         </div>
         <div class="card reveal">
           <div class="c-top"><span class="c-name">createRemoteAgent</span><span class="c-badge">HTTP</span></div>
-          <p class="c-desc">远端 HTTP agent → AgentLike：默认 <code>{task}→{output}</code>，<b>双映射函数适配任意既有 API</b>，照常包装进委派树。</p>
+          <p class="c-desc">远端 HTTP agent → AnyAgent：默认 <code>{task}→{output}</code>，<b>双映射函数适配任意既有 API</b>，照常包装进委派树。</p>
           <div class="c-links"><a href="./docs.html#ch10">教程 · 编排与委派树</a></div>
         </div>
         <div class="card reveal">
@@ -277,7 +277,7 @@
             <tr><td class="first">平行协作讨论</td><td><code>createTeam</code></td><td>转写本黑板 + 发言策略 + 终止谓词；成员互相看得到发言</td></tr>
             <tr><td class="first">层级化委派</td><td><code>createOrg</code></td><td>主管 @点名下属（不是工具），追问再派、汇总答复，层级可递归</td></tr>
             <tr><td class="first">无人值守值班</td><td><code>createSuperAgent</code></td><td>Trigger → Eval 两级过滤 → Worker 执行，Ticket + Mandate 复活续跑</td></tr>
-            <tr><td class="first">接既有系统</td><td><code>createForeignAgent / createRemoteAgent</code></td><td>任意框架或远端 HTTP agent 包装成 AgentLike，事件进同一棵树</td></tr>
+            <tr><td class="first">接既有系统</td><td><code>createForeignAgent / createRemoteAgent</code></td><td>任意框架或远端 HTTP agent 包装成 AnyAgent，事件进同一棵树</td></tr>
             <tr><td class="first">接外部工具生态</td><td><code>createMcpTools</code></td><td>官方 MCP SDK：stdio / HTTP，动态刷新、资源读取开箱即用</td></tr>
             <tr><td class="first">要"过程可见"</td><td>事件流 / OTLP / demo:19</td><td>同一事件流三吃：调试、采集、前端</td></tr>
           </tbody>

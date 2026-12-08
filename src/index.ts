@@ -16,7 +16,7 @@ export type {
   AgentConfig,
   AgentRun,
   AgentRunResult,
-  AgentLike,
+  AnyAgent,
   RunOptions,
   RunInput,
   RunStatus,
@@ -119,7 +119,7 @@ export type {
   A2aAgentOptions,
 } from "./a2a/index.js";
 
-// ---------- 智能体团队（Team/Org；组合层：成员任意 AgentLike，团队与组织自身亦 AgentLike） ----------
+// ---------- 智能体团队（Team/Org；组合层：成员任意 AnyAgent，团队与组织自身亦 AnyAgent） ----------
 export { createTeam, createTeamTool } from "./team/team.js";
 export type {
   TeamMember,

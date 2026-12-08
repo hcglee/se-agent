@@ -5,14 +5,14 @@
  * 与 createTeam 的分工：team 是"会议"（成员围绕共享转写本讨论收敛，轮转/主持人点名
  * 发言）；org 是"公司"（主管看名册点名委派，下属独立完成整个任务后汇报，主管可追问
  * 再派或汇总答复）。二者可组合：部门的执行体可以是 team（部门内会议）、嵌套 org
- * （子组织）或任意 AgentLike。
+ * （子组织）或任意 AnyAgent。
  *
  * 主流框架语义对照：CrewAI hierarchical（manager 按成员档案分派任务）、
  * AutoGen GroupChat manager、LangGraph supervisor（可嵌套）。"非 tool 形式"的共同
  * 底层都是"名册 + LLM 输出选择"——本层用与 team selector 同源的点名机制实现。
  *
  * 章程自查：组织树是树（唯一根/唯一父/无环）不是图 DSL；点名 = 纯文本应答解析；
- * 下属执行 = AgentLike.run（parentRunId 成树 / signal 级联 / depth 防环原生达成）；
+ * 下属执行 = AnyAgent.run（parentRunId 成树 / signal 级联 / depth 防环原生达成）；
  * 主管与下属事件都挂 parentRunId = org runId —— 零内核改动。
  *
  * 点名协议（prompt 约束 + 解析容错）：主管回复中含 "@成员名"（名字须与名册一字不差）
@@ -35,7 +35,7 @@ import {
 import type { SEEvent, SEEventBase } from "../core/types/events.js";
 import type { TokenUsage } from "../core/types/llm.js";
 import type { EventBus } from "../core/types/observability.js";
-import type { AgentLike, AgentRunResult, RunOptions, RunStatus } from "../core/types/run.js";
+import type { AnyAgent, AgentRunResult, RunOptions, RunStatus } from "../core/types/run.js";
 import type { Tool } from "../core/types/tool.js";
 import { createAgentTool } from "../tools/agent-tool.js";
 import { addUsage, EventChannel, pumpAgent } from "./channel.js";
@@ -48,7 +48,7 @@ export interface OrgMember {
   name: string;
   /** 职责说明（CrewAI role/goal 语义）：进名册与点名任务兜底 */
   role: string;
-  agent: AgentLike;
+  agent: AnyAgent;
 }
 
 /** 一次委派的落账 */
@@ -72,7 +72,7 @@ export interface OrgOptions {
    * 主管 run 以调用方传入的 sessionId 运行，记忆中间件据此跨轮次接续用户对话；
    * 不要在 org 外面再包一层对话 Agent（那会把组织又变回工具形式）。
    */
-  manager: AgentLike;
+  manager: AnyAgent;
   /** 下属 ≥1，name 必须唯一（点名匹配键） */
   reports: OrgMember[];
   /** 最大委派轮数（每轮 = 点名 → 下属执行 → 汇报）。达到即强制主管直接答复。默认 3 */
@@ -109,15 +109,15 @@ export interface OrgRun extends AsyncIterable<SEEvent> {
   ): PromiseLike<TResult1 | TResult2>;
 }
 
-/** Org 本体：AgentLike——可 createOrgTool 包装成工具（org 作为更大组织的下属），可嵌套 */
-export interface OrgLike extends AgentLike {
+/** Org 本体：AnyAgent——可 createOrgTool 包装成工具（org 作为更大组织的下属），可嵌套 */
+export interface OrgLike extends AnyAgent {
   run(input: string, opts?: RunOptions): OrgRun;
 }
 
 // ---------- 工厂 ----------
 
 /**
- * 创建组织树。零内核依赖：主管与下属全部经 AgentLike 驱动，org 自身也是 AgentLike
+ * 创建组织树。零内核依赖：主管与下属全部经 AnyAgent 驱动，org 自身也是 AnyAgent
  * （可 createOrgTool 包装、可嵌套）。事件树上 org 是主管与下属的共同父节点。
  */
 export function createOrg(options: OrgOptions): OrgLike {
@@ -310,7 +310,7 @@ class OrgRunImpl implements OrgRun {
           output = text;
           break;
         }
-        // 下属执行：一次完整 AgentLike.run——成树/级联/防环经 RunOptions 原生达成
+        // 下属执行：一次完整 AnyAgent.run——成树/级联/防环经 RunOptions 原生达成
         const record = await this.dispatch(parsed.member, parsed.task, round, runOpts, base);
         steps++;
         usage = addUsage(usage, record.usage);

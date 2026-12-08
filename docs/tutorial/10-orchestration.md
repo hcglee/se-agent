@@ -10,10 +10,10 @@
 [examples/20-a2a.ts](../../examples/20-a2a.ts) 全部 import 自
 [src/index.ts](../../src/index.ts)（公共出口）。
 
-## 1. AgentLike：最小子 Agent 契约
+## 1. AnyAgent：最小子 Agent 契约
 
 ```ts
-export interface AgentLike {
+export interface AnyAgent {
   readonly name: string;
   run(input: string, opts?: RunOptions): AgentRun;
 }
@@ -82,7 +82,7 @@ result.output; // 父 Agent 调用工具 → 子 Agent 独立完成 → 结果�
 
 子 Agent 不必是 SEAgent。任意 agent——其他框架的对象、规则引擎、一个远端 HTTP 服务——
 只要收敛到**一个执行函数**，[createForeignAgent](../../src/tools/foreign-agent.ts) 就把
-它包装成 `AgentLike`，`createAgentTool` 无需任何改动即可包装：
+它包装成 `AnyAgent`，`createAgentTool` 无需任何改动即可包装：
 
 ```ts
 import { EventBusImpl, createAgentTool, createForeignAgent } from "../src/index.js";
@@ -150,7 +150,7 @@ Artifact（结构化产出）。se-agent 双向支持，均为组合层适配器
 import { serveA2a } from "../src/index.js";
 
 const server = await serveA2a({
-  agent: workerAgent, // 任意 AgentLike（SEAgent / createForeignAgent 包装的异构 agent 皆可）
+  agent: workerAgent, // 任意 AnyAgent（SEAgent / createForeignAgent 包装的异构 agent 皆可）
   skills: [{ id: "translate", name: "翻译", description: "中英互译，返回译文", tags: ["nlp"] }],
   port: 4126, // 缺省 4126；传 0 用临时端口（示例/测试防冲突）
 });
@@ -305,13 +305,13 @@ JSON-RPC 全流程，断言 WORKING/COMPLETED 状态与 artifact 文本）、消
 | API | 说明 |
 |---|---|
 | `createAgentTool({ agent, name?, description?, maxDepth? })` | 子 Agent → 工具；默认名 `delegate_to_<name>`，`maxDepth` 默认 1；异构子 Agent 照常包装 |
-| `createForeignAgent({ name, handler, eventBus?, timeoutMs? })` | 异构 agent → AgentLike：handler 收敛到 `(task, { signal, context, emitText })`，事件适配进委派树 |
-| `createRemoteAgent({ name, url, headers?, buildRequest?, parseResponse?, ... })` | 远端 HTTP agent → AgentLike：默认 `{task}→{output}`，双映射函数适配任意既有 API |
-| `serveA2a({ agent, skills?, card?, port?, host?, rest?, timeoutMs? })` | AgentLike → A2A server：AgentCard 发现 + JSON-RPC/HTTP+JSON REST 双传输；一次委派 = 一个 task，最终输出整体 artifact |
-| `createA2aAgent({ name?, baseUrl, headers?, timeoutMs?, eventBus? })` | 远端 A2A agent → AgentLike：card 发现、任务终态映射、abort → client.cancelTask 级联，进委派树 |
+| `createForeignAgent({ name, handler, eventBus?, timeoutMs? })` | 异构 agent → AnyAgent：handler 收敛到 `(task, { signal, context, emitText })`，事件适配进委派树 |
+| `createRemoteAgent({ name, url, headers?, buildRequest?, parseResponse?, ... })` | 远端 HTTP agent → AnyAgent：默认 `{task}→{output}`，双映射函数适配任意既有 API |
+| `serveA2a({ agent, skills?, card?, port?, host?, rest?, timeoutMs? })` | AnyAgent → A2A server：AgentCard 发现 + JSON-RPC/HTTP+JSON REST 双传输；一次委派 = 一个 task，最终输出整体 artifact |
+| `createA2aAgent({ name?, baseUrl, headers?, timeoutMs?, eventBus? })` | 远端 A2A agent → AnyAgent：card 发现、任务终态映射、abort → client.cancelTask 级联，进委派树 |
 | `A2aServer` | serveA2a 句柄：`port` / `url` / `card`（可直接喂 createA2aAgent 或任意 A2A 客户端）/ `close()` |
 | `ForeignAgentResult` | 异构结果契约：`{ output, usage? }`（handler 负责把任意框架/远端返回收敛到这里） |
-| `AgentLike` | 最小子 Agent 契约（name + run）；SEAgent 天然满足，createForeignAgent/createRemoteAgent 产出同样满足 |
+| `AnyAgent` | 最小子 Agent 契约（name + run）；SEAgent 天然满足，createForeignAgent/createRemoteAgent 产出同样满足 |
 | `data.parentRunId`（事件基座） | 子 run 事件携带父 runId；同 `eventBus` 实例汇聚成委派树 |
 | 子 sessionId（派生） | `父会话Id:callId`；子任务挂起后按它 `child.resumeRun(sessionId, data)` |
 | `strategy: (cfg) => new PlanExecuteStrategy(cfg)` | 启用先规划后执行（`AgentConfig.strategy` 同一扩展点，工厂/实例二选一） |

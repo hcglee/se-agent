@@ -2,13 +2,13 @@
 
 [10 章](./10-orchestration.md)的委派是"父把任务**整段**交给一个子 Agent"——一对一。
 当任务需要**多个角色围绕同一份上下文互相看见彼此的发言**（方案 → 评估 → 评审结论），
-就该用团队：`createTeam` 把任意一组 `AgentLike` 编成一个会议，成员共享一份**转写本**
+就该用团队：`createTeam` 把任意一组 `AnyAgent` 编成一个会议，成员共享一份**转写本**
 （黑板），按**发言策略**轮流发言，直到**终止条件**满足。需要**层级委派**（主 Agent
 配置下属，点名派活而非工具调用，类似公司组织架构）时，用同一层的 `createOrg`（第 8 节）。
 
 主流框架语义的收敛（借鉴语义，不引入其实现）：AutoGen GroupChat 的 speaker 选择 +
 max_round + 终止条件、CrewAI 的 role/goal 成员档案与 hierarchical 分派、AgentScope
-MsgHub 的广播黑板。Team/Org 都是**组合层外部组件**——只用 `AgentLike` 契约驱动成员，
+MsgHub 的广播黑板。Team/Org 都是**组合层外部组件**——只用 `AnyAgent` 契约驱动成员，
 内核零改动（定位章程判据）。
 
 本章示例 [examples/16-agent-team.ts](../../examples/16-agent-team.ts)（`npm run demo:16`）与
@@ -22,7 +22,7 @@ import { SEAgent, createTeam } from "../src/index.js";
 const team = createTeam({
   name: "product_meeting",
   members: [
-    { name: "产品经理", role: "产品方案",   agent: pmAgent },    // agent: 任意 AgentLike
+    { name: "产品经理", role: "产品方案",   agent: pmAgent },    // agent: 任意 AnyAgent
     { name: "工程师",   role: "技术评估",   agent: engAgent },
     { name: "评审员",   role: "总结结论",   agent: reviewAgent },
   ],
@@ -38,7 +38,7 @@ result.transcript; // TurnRecord[]：[{ speaker, role, content, round, status },
 ```
 
 一次 `team.run` 是一场会议：反复「**选人 → 成员发言 → 落账转写本 → 终止判定**」。
-每位成员的发言是一次完整的 `AgentLike.run`（成员自己可以有工具、记忆、任意策略），
+每位成员的发言是一次完整的 `AnyAgent.run`（成员自己可以有工具、记忆、任意策略），
 发言前收到的输入由团队组装：
 
 ```
@@ -119,7 +119,7 @@ const supervisor = new SEAgent({ /* ... */ eventBus: bus, tools: [createTeamTool
 
 **supervisor 模式**：`createTeamTool(team)` 复用 [createAgentTool](../../src/tools/agent-tool.ts)
 的全部委派语义（成树 / abort 级联 / depth 防递归 / 挂起恢复指引），团队对主 Agent 来说
-就是一个普通工具。团队也是 `AgentLike`——可以直接 `team.run(input, { parentRunId })`
+就是一个普通工具。团队也是 `AnyAgent`——可以直接 `team.run(input, { parentRunId })`
 嵌套进更大的编排，甚至作为成员嵌进另一个团队（会议套会议）。
 
 ## 6. 取消、超时与控制面
@@ -174,11 +174,11 @@ result.delegations; // [{ round, assignee, task, report, status }, …] 委派�
 | **点名协议** | 主管回复含 `@成员名`（与名册一字不差）即委派，其后内容为交办任务（缺省用成员职责兜底）；不含任何 `@成员名` 即最终答复。解析不出的 @提及按答复处理并另发 `org_route_unmatched` 事件（可观测） |
 | **追问再派** | 每轮汇报后主管续轮：可再派兄弟部门或直接给出最终答复；`maxDelegations` 用尽时强制主管直接答复——仍点名则回退末位汇报（诚实收场） |
 | **对话记忆** | 主管按调用方 `sessionId` 运行：多轮对话经 `org.run(input, { sessionId })` 接续主管记忆（记忆中间件）。**不要在 org 外再包一层对话 Agent**——那会把组织又变回工具形式 |
-| **层级与防环** | 下属是 `AgentLike`：子 Agent、team（部门会议）、嵌套 org（子组织）皆可；子 run `depth+1`，循环声明（A↔B 互为上下级）触达上层委派工具的 `maxDepth` 防护 |
+| **层级与防环** | 下属是 `AnyAgent`：子 Agent、team（部门会议）、嵌套 org（子组织）皆可；子 run `depth+1`，循环声明（A↔B 互为上下级）触达上层委派工具的 `maxDepth` 防护 |
 | **事件成树** | 主管与下属事件都挂 `parentRunId = org runId`（同 `eventBus` 汇聚）；`org_delegation_completed` 标记每轮委派边界 |
 | **失败容忍** | 下属汇报失败以语义化占位落账，主管能看见失败并改派他人（错误不中断循环原则）；主管 run 失败则组织按 `failed` 收场 |
 
-org 自身也是 `AgentLike`：`createOrgTool(org)` 把整个组织变成更大委派树里的一个节点
+org 自身也是 `AnyAgent`：`createOrgTool(org)` 把整个组织变成更大委派树里的一个节点
 （org 套 org = 集团-子公司），与 team 完全同构。与 `createTeam` 的分工：**team 是会议**
 （成员围绕转写本讨论收敛），**org 是公司**（主管点名派活、逐层汇报）——一个部门完全
 可以既是 org 的下属又是内部开会的 team。
@@ -232,8 +232,8 @@ http://localhost:4619 即可看到三个组合层的实时面板。
 
 | API | 说明 |
 |---|---|
-| `createTeam({ name, members, turnPolicy, stopWhen?, maxRounds?, eventBus?, timeoutMs? })` | 创建团队；成员 ≥1 且 name 唯一；产出 `TeamLike`（AgentLike） |
-| `TeamMember` | `{ name, role, agent }`：档案进发言上下文与主持人视野；agent 任意 AgentLike |
+| `createTeam({ name, members, turnPolicy, stopWhen?, maxRounds?, eventBus?, timeoutMs? })` | 创建团队；成员 ≥1 且 name 唯一；产出 `TeamLike`（AnyAgent） |
+| `TeamMember` | `{ name, role, agent }`：档案进发言上下文与主持人视野；agent 任意 AnyAgent |
 | `TurnPolicy` | `round_robin` / `selector`（model 选人，无效应答回退轮转）/ `custom`（select 返回未知名字=团队失败） |
 | `StopWhen` | `(transcript, round) => boolean`：每轮落账后判定；true 即 `completed` |
 | `team.run(input, opts?)` | 开会：返回 `TeamRun`（AsyncIterable + `await` 直得 `TeamRunResult`） |

@@ -9,14 +9,14 @@
  * - LangGraph supervisor/swarm：图模式（定位章程排斥）→ 只借鉴"主持人选人"语义；
  * - AgentScope MsgHub：广播黑板 → 本层共享转写本（每位成员发言后全员可见）。
  *
- * 与内核的关系（定位章程）：Team 是**组合层外部组件**——只用 AgentLike 契约驱动成员、
- * 只用既有事件类型汇报，**零内核改动**。成员是任意 AgentLike（SEAgent 结构性满足、
+ * 与内核的关系（定位章程）：Team 是**组合层外部组件**——只用 AnyAgent 契约驱动成员、
+ * 只用既有事件类型汇报，**零内核改动**。成员是任意 AnyAgent（SEAgent 结构性满足、
  * createForeignAgent 包装的异构 agent 也行）；成员 run 携带 parentRunId=team runId，
- * 与团队共用 EventBus 即可还原"团队 → 成员"的委派树；团队自身实现 AgentLike，
+ * 与团队共用 EventBus 即可还原"团队 → 成员"的委派树；团队自身实现 AnyAgent，
  * 可被 createTeamTool 包装成工具（supervisor 模式），也可直接嵌套进另一个团队。
  *
  * 协作流程：任务 → 反复「选人（turnPolicy）→ 成员带着档案与会议记录发言（一次完整
- * AgentLike.run，token 级事件转发进团队流）→ 追加转写本 → 终止判定（stopWhen /
+ * AnyAgent.run，token 级事件转发进团队流）→ 追加转写本 → 终止判定（stopWhen /
  * maxRounds）」→ TeamRunResult{ output=末位发言, transcript, status }。
  * 团队级事件：run_started / custom(team_turn_completed) / 终态；成员级事件原样转发。
  */
@@ -34,21 +34,21 @@ import {
 import type { SEEvent, SEEventBase } from "../core/types/events.js";
 import type { TokenUsage } from "../core/types/llm.js";
 import type { EventBus } from "../core/types/observability.js";
-import type { AgentLike, AgentRun, AgentRunResult, RunOptions, RunStatus } from "../core/types/run.js";
+import type { AnyAgent, AgentRun, AgentRunResult, RunOptions, RunStatus } from "../core/types/run.js";
 import { createAgentTool } from "../tools/agent-tool.js";
 import type { Tool } from "../core/types/tool.js";
 import { addUsage, EventChannel, pumpAgent } from "./channel.js";
 
 // ---------- 契约 ----------
 
-/** 团队成员：档案（name/role 进发言上下文与主持人视野）+ 执行体（任意 AgentLike） */
+/** 团队成员：档案（name/role 进发言上下文与主持人视野）+ 执行体（任意 AnyAgent） */
 export interface TeamMember {
   /** 成员名（会议记录署名、选人应答的匹配键；团队内必须唯一） */
   name: string;
   /** 职责说明（role/goal 合一，CrewAI 语义）：进成员发言上下文与主持人选人提示词 */
   role: string;
   /** 执行体：SEAgent 结构性满足；createForeignAgent/createRemoteAgent 包装的异构 agent 亦可 */
-  agent: AgentLike;
+  agent: AnyAgent;
 }
 
 /** 转写本条目：一次发言的落账 */
@@ -130,15 +130,15 @@ export interface TeamRun extends AsyncIterable<SEEvent> {
   ): PromiseLike<TResult1 | TResult2>;
 }
 
-/** Team 本体：AgentLike——可 createTeamTool 包装成工具（supervisor），可嵌套进其他团队 */
-export interface TeamLike extends AgentLike {
+/** Team 本体：AnyAgent——可 createTeamTool 包装成工具（supervisor），可嵌套进其他团队 */
+export interface TeamLike extends AnyAgent {
   run(input: string, opts?: RunOptions): TeamRun;
 }
 
 // ---------- 工厂 ----------
 
 /**
- * 创建智能体团队。零内核依赖：成员经 AgentLike 驱动，团队自身也是 AgentLike。
+ * 创建智能体团队。零内核依赖：成员经 AnyAgent 驱动，团队自身也是 AnyAgent。
  * 事件树上，团队是成员的父节点（成员 run 的 parentRunId=团队 runId），团队也可
  * 作为子节点挂进更大的委派树（createTeamTool / 直接 team.run(input, {parentRunId})）。
  */
@@ -184,7 +184,7 @@ function serializeTranscript(transcript: readonly TurnRecord[]): string {
   return transcript.map((t) => `[第${t.round}轮] ${t.speaker}（${t.role}）：${t.content}`).join("\n");
 }
 
-/** 成员发言输入：档案声明 + 任务 + 会议记录 + 发言要求（对 AgentLike 的最小假设：只传字符串） */
+/** 成员发言输入：档案声明 + 任务 + 会议记录 + 发言要求（对 AnyAgent 的最小假设：只传字符串） */
 function memberInput(task: string, member: TeamMember, transcript: readonly TurnRecord[]): string {
   return [
     `你是多智能体团队中的成员「${member.name}」（${member.role}），正在参加一次团队会议。`,
@@ -305,7 +305,7 @@ class TeamRunImpl implements TeamRun {
         // 1) 选人（round_robin / selector / custom）
         const speaker = await this.selectSpeaker({ task, members, transcript: [...this.ledger], round, signal });
 
-        // 2) 成员发言：一次完整 AgentLike.run——事件成树（parentRunId）、abort 级联（signal）、
+        // 2) 成员发言：一次完整 AnyAgent.run——事件成树（parentRunId）、abort 级联（signal）、
         //    depth 递增（嵌套防护）、context 透传全部经 RunOptions 原生达成
         const member = members.find((m) => m.name === speaker);
         if (!member) throw new SEError(`发言策略返回了未知成员：${speaker}（可用：${members.map((m) => m.name).join("、")}）`);
