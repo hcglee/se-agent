@@ -47,10 +47,15 @@ async function main(): Promise<void> {
       stream: false,
     });
 
+  // 用户侧预置需求文件进共享空间（主管/下属经 ws_read 可读）
+  await ws.write(
+    "input/req.md",
+    "需求规格：开发带登录的待办应用。前端：手机号验证码登录 + 待办列表页。后端：登录接口 + 待办 CRUD 接口，数据本地加密。",
+  );
   const manager = new SEAgent({
     name: "开发主管",
     systemPrompt:
-      "你是开发主管。先调用 ws_write 把需求写入 input/req.md，然后同时点名 @前端工程师 @后端工程师 并行委派任务（每人一段任务描述），收到全部汇报后联调判定并总结。",
+      "你是开发主管。先调用 ws_read 读取 input/req.md 了解需求，然后同时点名 @前端工程师 @后端工程师 并行委派任务（每人一段任务描述），收到全部汇报后联调判定并总结。",
     model: model(),
     workspace: ws,
     tools: createWorkspaceTools(ws), // 主管也需要读写共享空间（写需求、读下属产出）
