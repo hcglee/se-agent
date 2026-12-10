@@ -60,6 +60,7 @@
     <a class="ch sub" href="#ch13-1">13.1 核心域原语对照</a>
     <a class="ch sub" href="#ch13-4">13.4 订阅直通与复活</a>
     <a class="ch sub" href="#ch13-7">13.7 选型对照</a>
+    <a class="ch" href="#ch13-ws"><span class="n">14</span> Workspace</a>
 
     <div class="ds-cap">特性</div>
     <a class="ch" href="#ch07"><span class="n">07</span> 可观测性</a>
@@ -2356,6 +2357,39 @@ sa.<span class="fn">tickets</span>();  sa.<span class="fn">evals</span>();  sa.<
         <p><b>章程自查</b>：零内核改动——Router/Worker 经 AnyAgent 契约驱动（parentRunId 成树 / signal 级联 / depth 防环原生达成）；工单与线程是纯数据落账（Map，非生产存储）；研判输出复用既有结构化输出机制。这理顺了「内核永不内置 evals」的两种 eval：章程禁止的是<b>评测系统</b>一等抽象；官方 Eval 是<b>触发研判</b>，作为组合层领域对象落地，不进内核。</p>
         <p><b>前端可观测</b>：sa.events 单流混排——Router/Worker 子 run 事件（parentRunId 成树、逐 token 流式）+ super_* 边界事件，前端据此渲染<b>工单看板</b>：处置徽章（filtered / eval-queued / fanned-out / resumed）、工单状态机（open → running → ready → ended）、汇报流、Mandate 复活徽章（同一工单二次 worker_started 即复活）。sa 是常驻实体——事件流跨研判批次连续，close() 后收尾。机器可观测走 TraceRecorder / OTLP exporter（示例 15），与人看的前端事件流互补。</p>
         <div class="demo-ref">可运行示例：<a href="https://github.com/hcglee/se-agent/blob/main/examples/18-superagent.ts">examples/18</a>、<a href="https://github.com/hcglee/se-agent/blob/main/examples/19-frontend-observability.ts">examples/19</a>（前端看板）</div>
+      </article>
+
+      <!-- ========== 14 Workspace ========== -->
+      <article class="chap" id="ch13-ws">
+        <div class="ch-no">第 14 章</div>
+        <h2>Workspace：多 Agent 共享文件空间</h2>
+        <p>委派时"把文件传给子 Agent"用 <b class="inline">workspace（共享文件空间）</b>解决：主/子 Agent 在<b>同一空间</b>读写文件，消息里只有路径占位。同环境共享实例；异构环境通过上层 Workspace 服务抽象成同一空间。配套示例 examples/21（委派协作四段）、examples/22（org 并行 + workspace）。</p>
+        <h3 id="ch13-ws-1">为什么是 workspace</h3>
+        <table class="mini-tbl">
+          <thead><tr><th>方案</th><th>做法</th><th>问题</th></tr></thead>
+          <tbody>
+            <tr><td class="first">消息内嵌 parts</td><td>把 image_url 等 parts 拼进子 run 输入</td><td>纯文本模型直接 400；大文件挤占上下文；产出文件难以回传</td></tr>
+            <tr><td class="first"><b>workspace 共享空间</b></td><td>主/子 Agent 读写同一份文件空间，消息里只有路径占位</td><td>模型无关（文本模型也能处理文件）；产出经快照 diff 自动回传</td></tr>
+          </tbody>
+        </table>
+        <p>三个动作做成框架内建：<b>输入落盘</b>（run 输入的多模态 parts 自动写入 input/，消息替换为文本占位——纯文本模型也能处理文件）、<b>委派共享</b>（createAgentTool 默认把主 run 的 workspace 传给子 run，files:false 关闭）、<b>产出回收</b>（委派期间快照 diff，新增文件清单回传主 Agent）。</p>
+        <h3 id="ch13-ws-2">API</h3>
+        <p><code class="inline">new LocalWorkspace("./root-dir")</code> 本地目录空间（自动创建；拒绝 .. 越界与绝对路径；输入落盘重名自动 -1/-2 去重）；<code class="inline">ws.write(path, data)</code> / <code class="inline">ws.read(path)</code> / <code class="inline">ws.list(prefix?)</code>。主/子 Agent 无法同主机时：<code class="inline">await serveWorkspace(root)</code> 起零依赖参考服务（PUT /files/{path}、GET /files/{path}、GET /files?prefix=xxx），远端用 <code class="inline">new HttpWorkspace(svc.url)</code> 指向同一空间——抽象后仍是"同一空间"，REST 三条可自行实现。</p>
+        <p>需要读写空间的 Agent 注册 <code class="inline">createWorkspaceTools(ws)</code> 三件套（ws_list / ws_read / ws_write）——主 Agent 读子 Agent 产出、org 主管读下属产出、team 成员读会议附件都是它们。输入落盘由框架在 run 启动时自动调用（team / org 输入落盘同走它）。</p>
+        <h3 id="ch13-ws-3">委派协作三件套（createAgentTool 增强）</h3>
+        <p><code class="inline">persistent: true</code> 会话延续——args.session 命名会话跨调用携带协作历史（任务→结论→产出文件，与主 Agent 上下文独立）；<code class="inline">background: true</code> 后台执行——委派立即返回 ticketId（主 Agent 并行做别的），传 {"wait": ticketId} 收取结论；workspace 共享默认开启，产出 = 委派期间的快照 diff 清单。</p>
+        <h3 id="ch13-ws-4">与 Team / Org 的联动</h3>
+        <table class="mini-tbl">
+          <thead><tr><th>层</th><th>workspace 行为</th></tr></thead>
+          <tbody>
+            <tr><td class="first">createAgentTool 委派</td><td>默认共享主 run 的 workspace 给子 run；产出 = 委派期间的快照 diff；files:false 关闭</td></tr>
+            <tr><td class="first">Team</td><td>输入文件落共享空间，成员输入附「收到的文件」清单；成员 run 继承 workspace</td></tr>
+            <tr><td class="first">Org</td><td>主管/下属共享同一空间；下属任务文本自动附当前可读文件清单；<b>并行委派（fan-out/join）</b>：主管一轮同时点名多人，Promise.all 并行开工，全部汇报同轮回账</td></tr>
+            <tr><td class="first">Foreign Agent</td><td>远端用 HttpWorkspace 指向同一服务</td></tr>
+          </tbody>
+        </table>
+        <p>注入链路：<code class="inline">AgentConfig.workspace</code>（Agent 级默认）→ <code class="inline">RunOptions.workspace</code>（单次 run 覆盖，委派时由 agent-tool 传入）→ <code class="inline">RunContext.workspace</code>（工具/策略可读）。workspace 是文件空间不是数据库：适合产物文件、输入附件、评审报告，不适合高频结构化状态。</p>
+        <div class="demo-ref">可运行示例：<a href="https://github.com/hcglee/se-agent/blob/main/examples/21-delegation-collab.ts">examples/21</a>（会话延续 / 后台执行 / workspace 共享 / 异构环境）、<a href="https://github.com/hcglee/se-agent/blob/main/examples/22-org-parallel.ts">examples/22</a>（org 并行委派 + workspace）</div>
       </article>
 
       <!-- ========== 14 愿景与路线 ========== -->
