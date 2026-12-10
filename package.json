@@ -68,7 +68,9 @@
     "demo:18": "tsx examples/18-superagent.ts",
     "demo:19": "tsx examples/19-frontend-observability.ts",
     "demo:20": "tsx examples/20-a2a.ts",
-    "demo:all": "tsx examples/01-chat-stream.ts && tsx examples/02-react-loop.ts && tsx examples/03-multimodal.ts && tsx examples/04-structured-output.ts && tsx examples/05-tool-system.ts && tsx examples/06-middleware.ts && tsx examples/07-zod-tools.ts && tsx examples/08-persistent-resume.ts && tsx examples/09-memory.ts && tsx examples/10-e2e-orchestration.ts && tsx examples/11-skills-mcp.ts && tsx examples/12-foreign-agents.ts && tsx examples/13-middleware-capabilities.ts && tsx examples/14-kernel-ports.ts && tsx examples/15-otel-exporter.ts && tsx examples/16-agent-team.ts && tsx examples/17-agent-org.ts && tsx examples/18-superagent.ts && tsx examples/19-frontend-observability.ts && tsx examples/20-a2a.ts"
+    "demo:all": "tsx examples/01-chat-stream.ts && tsx examples/02-react-loop.ts && tsx examples/03-multimodal.ts && tsx examples/04-structured-output.ts && tsx examples/05-tool-system.ts && tsx examples/06-middleware.ts && tsx examples/07-zod-tools.ts && tsx examples/08-persistent-resume.ts && tsx examples/09-memory.ts && tsx examples/10-e2e-orchestration.ts && tsx examples/11-skills-mcp.ts && tsx examples/12-foreign-agents.ts && tsx examples/13-middleware-capabilities.ts && tsx examples/14-kernel-ports.ts && tsx examples/15-otel-exporter.ts && tsx examples/16-agent-team.ts && tsx examples/17-agent-org.ts && tsx examples/18-superagent.ts && tsx examples/19-frontend-observability.ts && tsx examples/20-a2a.ts",
+    "demo:21": "tsx examples/21-delegation-collab.ts",
+    "demo:22": "tsx examples/22-org-parallel.ts"
   },
   "engines": {
     "node": ">=18"

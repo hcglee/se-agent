@@ -109,6 +109,7 @@ export class SEAgent {
       sessionId,
       ...(opts.parentRunId ? { parentRunId: opts.parentRunId } : {}),
       depth: opts.depth ?? 0,
+      ...(opts.workspace ?? this.config.workspace ? { workspace: (opts.workspace ?? this.config.workspace)! } : {}),
       externalSignal: opts.signal,
       controller,
       streamOverride: opts.stream,

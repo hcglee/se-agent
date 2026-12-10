@@ -118,6 +118,7 @@ runtime        agent（SEAgent 装配）+ runner（RunEngine 状态机）—— 
 | [11 技能与 MCP](./11-skills-mcp.md) | Skill 技能包（loadSkills / load_skill 按需注入 / SkillMiddleware 显式挂载自动接线）、MCP 工具接入（createMcpTools：官方 SDK + 薄适配，stdio/HTTP、动态刷新、resources/prompts）、依赖边界原则、组合用法 |
 | [12 智能体团队与组织树](./12-agent-team.md) | Agent Team：转写本黑板 + 成员档案 + turnPolicy 三种发言策略 + stopWhen/maxRounds 终止条件、turn 级流式与轮次边界事件、事件成树、supervisor 模式（createTeamTool）、选型（委派 vs 团队）；组织树 createOrg：层级委派（点名协议/追问再派/对话记忆/防环）、org 嵌套 |
 | [13 Super-agent](./13-superagent.md) | DeepSeek Super-agent 核心域原生落地：Router/Worker 双层架构、Trigger/Thread/Eval 两级过滤与批量合并、Ticket/Mandate/订阅直通/复活、结构化 Report 与 Channel 写回、maxConcurrent 并发预算与 sa.stop 人员叫停、Team/Org/Super-agent 选型对照、记忆/上下文管理与单 Agent 的差异、前端可观测（事件流即前端数据面） |
+| [14 Workspace](./14-workspace.md) | 多 Agent 共享文件空间（workspace 方案）：LocalWorkspace/HttpWorkspace/serveWorkspace、输入落盘占位（纯文本模型也能处理文件）、createAgentTool 委派增强（workspace 共享 + 快照 diff 产出回传 + persistent 会话延续 + background 后台执行）、Team/Org workspace 联动、org 并行委派（fan-out/join） |
 
 ---
 

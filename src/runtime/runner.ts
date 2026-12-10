@@ -42,6 +42,8 @@ import type { ToolRegistry, ToolResult } from "../core/types/tool.js";
 import { ToolExecutor, type ExecutionOutcome } from "./tool-executor.js";
 import { StructuredOutputMiddleware } from "../middleware/structured-output-middleware.js";
 import type { BackgroundTaskManager } from "../tools/background-tasks.js";
+import type { Workspace } from "../core/types/workspace.js";
+import { ingestInputFiles } from "../tools/workspace.js";
 
 export interface RunnerDeps {
   config: AgentConfig;
@@ -96,6 +98,8 @@ export interface EngineInit {
   sessionId: string;
   parentRunId?: string;
   depth: number;
+  /** 本 run 的共享文件空间（AgentConfig.workspace → RunOptions.workspace 注入） */
+  workspace?: Workspace;
   externalSignal?: AbortSignal;
   controller: AbortController;
   streamOverride?: boolean;
@@ -219,6 +223,7 @@ export class RunEngine {
       ...(init.userId ? { userId: init.userId } : {}),
       step: direct ? direct.state.step : 0,
       depth: init.depth,
+      ...(init.workspace ? { workspace: init.workspace } : {}),
       signal: init.controller.signal,
       logger: deps.logger,
       input: typeof init.input === "string" ? init.input : textContentOf(init.input),
@@ -607,6 +612,21 @@ export class RunEngine {
         this.emit({ type: "step_completed", step: this.state.step });
         await this.persist();
       } else {
+        // 输入文件落 workspace（多模态 parts → 文本占位，纯文本模型也能处理文件）
+        if (this.ctx.workspace && Array.isArray(this.init.input)) {
+          try {
+            const [newInput, stored] = await ingestInputFiles(this.init.input, this.ctx.workspace);
+            this.init.input = newInput;
+            if (stored.length)
+              this.emit({ type: "custom", name: "workspace_files_ingested", payload: { files: stored } });
+          } catch (e) {
+            this.warnings.push({
+              kind: "workspace",
+              message: `输入文件落 workspace 失败：${(e as Error).message}`,
+              error: String(e),
+            });
+          }
+        }
         this.emit({ type: "run_started", input: textContentOf(this.init.input) });
         // 增量起点记在 begin 前：user 输入属于真实对话轮次，必须进记忆（system 在收尾时滤除）
         startIndex = this.state.messages.length;

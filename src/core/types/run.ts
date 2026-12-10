@@ -13,6 +13,7 @@ import type { AgentMiddleware } from "./middleware.js";
 import type { EventBus, Logger } from "./observability.js";
 import type { SEEvent, SeedEvent } from "./events.js";
 import type { PendingApproval, SessionStore } from "./storage.js";
+import type { Workspace } from "./workspace.js";
 
 export type RunStatus = "running" | "paused" | "completed" | "failed" | "cancelled" | "max_steps";
 
@@ -30,6 +31,8 @@ export interface RunContext {
   step: number;
   /** 子 Agent 委派深度，防止无限递归（Step4） */
   depth: number;
+  /** 本 run 的共享文件空间（AgentConfig.workspace → RunOptions.workspace 注入）；未配置为 undefined */
+  workspace?: Workspace;
   signal: AbortSignal;
   logger: Logger;
   /** 本次 run 的用户输入（RAG 检索用） */
@@ -164,6 +167,8 @@ export interface AgentConfig {
    * 超限退化为丢弃缓冲中最旧的 text_delta（终态/工具/LLM 事件仍永不丢）。
    */
   eventSpillDir?: string | null;
+  /** Agent 级默认 Workspace（主/子 Agent 共享的文件空间）；RunOptions.workspace 可单次覆盖 */
+  workspace?: Workspace;
 }
 
 export interface RunOptions {
@@ -175,6 +180,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   stream?: boolean;
   vars?: Record<string, string>;
+  /** 本 run 使用的 Workspace（覆盖 AgentConfig.workspace）；主/子 Agent 传同一实例即共享空间 */
+  workspace?: Workspace;
   /**
    * 结构化上下文，整个 ReAct 循环全局可读（工具 ctx.run.context / 中间件 scope.run /
    * 策略）。只读控制面：默认不进对话栈（模型要看见用 vars 或暴露读取工具）、
@@ -211,8 +218,8 @@ export interface RunOptions {
  * 与 memory_warning / persistence_warning 类型化事件一一对应。
  */
 export interface RunWarning {
-  /** 告警类别：memory = 记忆落账失败；persistence = 会话/运行记录落盘失败 */
-  kind: "memory" | "persistence";
+  /** 告警类别：memory = 记忆落账失败；persistence = 会话/运行记录落盘失败；workspace = 输入文件落盘失败 */
+  kind: "memory" | "persistence" | "workspace";
   /** 完整告警文案（人读，可直接展示） */
   message: string;
   /** 底层错误（String(err)） */

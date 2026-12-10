@@ -17,9 +17,10 @@
  *
  * 点名协议（prompt 约束 + 解析容错）：主管回复中含 "@成员名"（名字须与名册一字不差）
  * 即委派，@提及之后的内容为交办任务（缺省用成员职责兜底）；不含任何 @成员名即视为
- * 最终答复。解析不出成员名的 @提及按最终答复处理并另发 org_route_unmatched 事件
- * （可观测）。防环：子 run depth = 父 depth + 1，循环声明（A↔B 互为上下级）会触达
- * 上层委派工具的 maxDepth 防护，不会无限递归。
+ * 最终答复。主管可一次点名多个成员（按出现顺序全部解析）：单成员串行委派，多成员
+ * 并行 fan-out，全部汇报齐全后进入下一轮（join）。解析不出成员名的 @提及按最终答复
+ * 处理并另发 org_route_unmatched 事件（可观测）。防环：子 run depth = 父 depth + 1，
+ * 循环声明（A↔B 互为上下级）会触达上层委派工具的 maxDepth 防护，不会无限递归。
  */
 import { SEError, toErrorSummary } from "../core/errors.js";
 import { textContentOf } from "../core/types/content.js";
@@ -155,19 +156,42 @@ export function createOrgTool(
 
 // ---------- 点名协议 ----------
 
-/** 主管回复解析：@成员名 → 委派；否则 → 最终答复 */
-type ParsedRoute = { kind: "route"; member: OrgMember; task: string } | { kind: "answer"; text: string };
+/**
+ * 主管回复解析：@成员名 → 委派（按出现顺序解析全部 @点名，同一成员一轮只委派一次）；
+ * 无任何 @成员名 → 最终答复。多成员 = 并行委派（fan-out）。
+ */
+type ParsedRoutes = { kind: "route"; routes: Array<{ member: OrgMember; task: string }> } | { kind: "answer"; text: string };
 
-function parseRoute(reply: string, members: readonly OrgMember[]): ParsedRoute {
-  // 最早出现的 @提及生效；逐个成员 indexOf 后取最小索引（天然防前缀名遮蔽）
-  let best: { index: number; member: OrgMember } | undefined;
+function parseRoutes(reply: string, members: readonly OrgMember[]): ParsedRoutes {
+  // 逐成员全量 indexOf 收集全部 @提及（天然防前缀名遮蔽），按出现顺序切分各自的任务段
+  const marks: Array<{ index: number; member: OrgMember }> = [];
   for (const m of members) {
-    const at = reply.indexOf(`@${m.name}`);
-    if (at >= 0 && (!best || at < best.index)) best = { index: at, member: m };
+    let start = 0;
+    for (;;) {
+      const at = reply.indexOf(`@${m.name}`, start);
+      if (at < 0) break;
+      marks.push({ index: at, member: m });
+      start = at + m.name.length + 1;
+    }
   }
-  if (!best) return { kind: "answer", text: reply.trim() };
-  const task = reply.slice(best.index + best.member.name.length + 1).trim();
-  return { kind: "route", member: best.member, task: task || best.member.role };
+  if (!marks.length) return { kind: "answer", text: reply.trim() };
+  marks.sort((a, b) => a.index - b.index); // 稳定排序：同索引保持成员声明顺序
+  const routes: Array<{ member: OrgMember; task: string }> = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < marks.length; i++) {
+    const mk = marks[i]!;
+    if (seen.has(mk.member.name)) continue; // 同一成员一轮只委派一次
+    seen.add(mk.member.name);
+    const end = i + 1 < marks.length ? marks[i + 1]!.index : reply.length;
+    const task = reply
+      .slice(mk.index + mk.member.name.length + 1, end)
+      .trim()
+      .replace(/^[：:、，,；;\s]+/, "")
+      .replace(/[：:、，,；;\s]+$/, "")
+      .trim();
+    routes.push({ member: mk.member, task: task || mk.member.role });
+  }
+  return { kind: "route", routes };
 }
 
 /** 主管轮次输入：职责声明 + 用户请求 + 名册 + 已有汇报 + 行动格式约束 */
@@ -192,6 +216,7 @@ function managerInput(
     : [
         "请决定下一步行动，严格按以下格式输出：",
         "- 需要委派下属时：@成员名 交办的任务描述（成员名须与名单一字不差；任务写清目标与期望产出）",
+        "  · 可以一次点名多个下属并行委派：每个 @成员名 后跟各自的任务描述，他们将同时开工，全部汇报会一并在下方给出（适合前后端并行开发这类 fan-out 场景）",
         "- 信息足够时：直接输出给用户的最终答复（不要以 @ 开头，不要为了委派而委派）",
       ].join("\n");
   return [
@@ -301,7 +326,7 @@ class OrgRunImpl implements OrgRun {
         usage = addUsage(usage, reply.usage);
         if (signal.aborted) return this.settle(base, emit, "cancelled", usage, steps);
         const text = reply.output ?? "";
-        const parsed = parseRoute(text, members);
+        const parsed = parseRoutes(text, members);
         if (parsed.kind === "answer") {
           // 含 @提及但解析不出成员名：按最终答复处理，另发可观测事件
           if (text.includes("@")) {
@@ -310,15 +335,21 @@ class OrgRunImpl implements OrgRun {
           output = text;
           break;
         }
-        // 下属执行：一次完整 AnyAgent.run——成树/级联/防环经 RunOptions 原生达成
-        const record = await this.dispatch(parsed.member, parsed.task, round, runOpts, base);
-        steps++;
-        usage = addUsage(usage, record.usage);
+        // 委派：单成员串行；多成员并行（fan-out），全部汇报齐全后进入下一轮（join）。
+        // 下属执行 = 一次完整 AnyAgent.run——成树/级联/防环经 RunOptions 原生达成
+        const dispatched =
+          parsed.routes.length === 1
+            ? [await this.dispatch(parsed.routes[0]!.member, parsed.routes[0]!.task, round, runOpts, base)]
+            : await Promise.all(parsed.routes.map((r) => this.dispatch(r.member, r.task, round, runOpts, base)));
+        steps += dispatched.length;
+        for (const record of dispatched) usage = addUsage(usage, record.usage);
         if (signal.aborted) return this.settle(base, emit, "cancelled", usage, steps);
-        this.ledger.push(record);
-        emit(new SECustomEvent(base, { type: "custom", name: "org_delegation_completed", payload: record }));
+        for (const record of dispatched) {
+          this.ledger.push(record);
+          emit(new SECustomEvent(base, { type: "custom", name: "org_delegation_completed", payload: record }));
+        }
         if (!this.summarize) {
-          output = record.report; // 单次委派即采纳
+          output = dispatched[0]!.report; // 单次委派即采纳（多成员时取首个委派的汇报）
           break;
         }
       }
@@ -328,7 +359,7 @@ class OrgRunImpl implements OrgRun {
         steps++;
         usage = addUsage(usage, reply.usage);
         if (signal.aborted) return this.settle(base, emit, "cancelled", usage, steps);
-        const parsed = parseRoute(reply.output ?? "", members);
+        const parsed = parseRoutes(reply.output ?? "", members);
         output = parsed.kind === "answer" ? (reply.output ?? "").trim() : this.ledger.at(-1)?.report ?? "";
       }
       emit(new RunCompletedEvent(base, { type: "run_completed", output, steps, ...(usage ? { usage } : {}) }));
@@ -380,6 +411,8 @@ class OrgRunImpl implements OrgRun {
       depth: (runOpts.depth ?? 0) + 1,
       signal: this.controller.signal,
       ...(runOpts.context ? { context: runOpts.context } : {}),
+      // workspace 共享：org 的共享文件空间透传给下属（同空间读写）
+      ...(runOpts.workspace ? { workspace: runOpts.workspace } : {}),
     });
     const pump = pumpAgent(childRun, this.channel);
     const result = await childRun;

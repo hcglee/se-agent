@@ -19,6 +19,11 @@
  * AnyAgent.run，token 级事件转发进团队流）→ 追加转写本 → 终止判定（stopWhen /
  * maxRounds）」→ TeamRunResult{ output=末位发言, transcript, status }。
  * 团队级事件：run_started / custom(team_turn_completed) / 终态；成员级事件原样转发。
+ *
+ * workspace 联动（对齐 se-agent-py 23-workspace）：RunOptions.workspace 存在时，
+ * team 输入中的文件 parts 落入共享 workspace（成员输入附「收到的文件」清单；文件不进
+ * 消息——统一走共享 workspace；落盘失败降级记入 warnings 不中断），成员 run 继承同一
+ * workspace（主/成员同空间读写）。
  */
 import { SEError, toErrorSummary } from "../core/errors.js";
 import { textContentOf } from "../core/types/content.js";
@@ -34,8 +39,9 @@ import {
 import type { SEEvent, SEEventBase } from "../core/types/events.js";
 import type { TokenUsage } from "../core/types/llm.js";
 import type { EventBus } from "../core/types/observability.js";
-import type { AnyAgent, AgentRun, AgentRunResult, RunOptions, RunStatus } from "../core/types/run.js";
+import type { AnyAgent, AgentRun, AgentRunResult, RunInput, RunOptions, RunStatus, RunWarning } from "../core/types/run.js";
 import { createAgentTool } from "../tools/agent-tool.js";
+import { ingestInputFiles, splitInputFiles } from "../tools/workspace.js";
 import type { Tool } from "../core/types/tool.js";
 import { addUsage, EventChannel, pumpAgent } from "./channel.js";
 
@@ -132,7 +138,7 @@ export interface TeamRun extends AsyncIterable<SEEvent> {
 
 /** Team 本体：AnyAgent——可 createTeamTool 包装成工具（supervisor），可嵌套进其他团队 */
 export interface TeamLike extends AnyAgent {
-  run(input: string, opts?: RunOptions): TeamRun;
+  run(input: RunInput, opts?: RunOptions): TeamRun;
 }
 
 // ---------- 工厂 ----------
@@ -152,7 +158,7 @@ export function createTeam(options: TeamOptions): TeamLike {
   const maxRounds = options.maxRounds ?? 8;
   return {
     name: options.name,
-    run(input: string, runOpts?: RunOptions): TeamRun {
+    run(input: RunInput, runOpts?: RunOptions): TeamRun {
       return new TeamRunImpl(options, maxRounds, input, runOpts ?? {});
     },
   };
@@ -184,7 +190,7 @@ function serializeTranscript(transcript: readonly TurnRecord[]): string {
   return transcript.map((t) => `[第${t.round}轮] ${t.speaker}（${t.role}）：${t.content}`).join("\n");
 }
 
-/** 成员发言输入：档案声明 + 任务 + 会议记录 + 发言要求（对 AnyAgent 的最小假设：只传字符串） */
+/** 成员发言输入：档案声明 + 任务（含 workspace 收到文件清单，文件不进消息）+ 会议记录 + 发言要求（对 AnyAgent 的最小假设：只传字符串） */
 function memberInput(task: string, member: TeamMember, transcript: readonly TurnRecord[]): string {
   return [
     `你是多智能体团队中的成员「${member.name}」（${member.role}），正在参加一次团队会议。`,
@@ -223,11 +229,13 @@ class TeamRunImpl implements TeamRun {
   private channel = new EventChannel();
   private promise: Promise<TeamRunResult>;
   private readonly ledger: TurnRecord[] = [];
+  /** 非致命告警（workspace 落盘失败等降级场景）：随 TeamRunResult.warnings 透出 */
+  private readonly warnings: RunWarning[] = [];
 
   constructor(
     private options: TeamOptions,
     private maxRounds: number,
-    input: string,
+    input: RunInput,
     runOpts: RunOptions,
   ) {
     const base: SEEventBase = {
@@ -251,7 +259,7 @@ class TeamRunImpl implements TeamRun {
     if (options.timeoutMs && options.timeoutMs > 0) {
       this.timer = setTimeout(() => this.abort(`超时（${options.timeoutMs}ms）`), options.timeoutMs);
     }
-    emit(new RunStartedEvent(base, { type: "run_started", input }));
+    emit(new RunStartedEvent(base, { type: "run_started", input: textContentOf(input) }));
     this.promise = this.execute(input, runOpts, base, emit);
   }
 
@@ -290,7 +298,7 @@ class TeamRunImpl implements TeamRun {
   // ---------- 会议主循环 ----------
 
   private async execute(
-    task: string,
+    input: RunInput,
     runOpts: RunOptions,
     base: SEEventBase,
     emit: (ev: SEEvent) => void,
@@ -298,6 +306,32 @@ class TeamRunImpl implements TeamRun {
     const members = this.options.members;
     const signal = this.controller.signal;
     let usage: TokenUsage | undefined;
+    // 输入文件落共享 workspace（主/成员在同一空间读写；文件不进消息——统一走共享 workspace）：
+    // 无 workspace 时仅保留文本；落盘失败降级为纯文本任务并记入 warnings，不中断会议
+    const ws = runOpts.workspace;
+    let task: string;
+    if (typeof input === "string") {
+      task = input;
+    } else {
+      const [textPart, fileParts] = splitInputFiles(input);
+      task = textPart;
+      if (ws && fileParts.length) {
+        try {
+          const [, stored] = await ingestInputFiles(input, ws);
+          if (stored.length) {
+            task =
+              `${textPart}\n\n【收到的文件（已存入共享 workspace，可用 ws 工具读取）】\n` +
+              stored.map((p) => `- ${p}`).join("\n");
+          }
+        } catch (e) {
+          this.warnings.push({
+            kind: "workspace",
+            message: `输入文件落 workspace 失败：${(e as Error).message}`,
+            error: String(e),
+          });
+        }
+      }
+    }
     try {
       for (let round = 1; round <= this.maxRounds; round++) {
         if (signal.aborted) return this.settle(base, emit, "cancelled", usage);
@@ -315,6 +349,8 @@ class TeamRunImpl implements TeamRun {
           depth: (runOpts.depth ?? 0) + 1,
           signal,
           ...(runOpts.context ? { context: runOpts.context } : {}),
+          // workspace 共享：成员与团队在同一空间读写文件
+          ...(ws ? { workspace: ws } : {}),
         });
         // turn 级流式：成员的 token 级事件原样转发进团队事件流（不影响成员运行）
         const pump = pumpAgent(memberRun, this.channel);
@@ -401,6 +437,7 @@ class TeamRunImpl implements TeamRun {
       ...(error ? { error } : {}),
       steps: this.ledger.length,
       ...(usage ? { usage } : {}),
+      ...(this.warnings.length ? { warnings: [...this.warnings] } : {}),
       transcript: [...this.ledger],
     };
   }

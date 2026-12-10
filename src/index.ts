@@ -68,6 +68,9 @@ export type {
   RemoteAgentOptions,
 } from "./tools/foreign-agent.js";
 export { createTaskTools, BACKGROUND_TASK_GUIDE } from "./tools/task-tools.js";
+export { LocalWorkspace, HttpWorkspace, serveWorkspace, createWorkspaceTools, ingestInputFiles, splitInputFiles } from "./tools/workspace.js";
+export type { WorkspaceServer } from "./tools/workspace.js";
+export type { Workspace } from "./core/types/workspace.js";
 export type {
   Tool,
   ToolContext,
